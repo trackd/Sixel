@@ -60,17 +60,21 @@ Describe 'Windows PowerShell System.Drawing backend' -Tag 'Integration', 'Window
     }
     It 'Preserves all framework Braille dot positions and exact ANSI colors' {
         $bits = @(0, 1, 2, 6, 3, 4, 5, 7)
+        $escape = [char]27
         $drawing.BrailleDots.Count | Should -Be 8
         for ($index = 0; $index -lt 8; $index++) {
             $glyph = [char](0x2800 + (1 -shl $bits[$index]))
-            $drawing.BrailleDots[$index] | Should -Be ("`e[38;2;255;0;0m${glyph}`e[0m" + [Environment]::NewLine)
+            $drawing.BrailleDots[$index] | Should -Be ("${escape}[38;2;255;0;0m${glyph}${escape}[0m" + [Environment]::NewLine)
         }
     }
     It 'Preserves exact framework block colors for every transparency combination' {
+        $escape = [char]27
+        $upperHalf = [char]0x2580
+        $lowerHalf = [char]0x2584
         $expected = @(
-            "`e[38;2;255;0;0m`e[48;2;0;0;255m▀`e[0m"
-            "`e[38;2;255;0;0m▀`e[0m"
-            "`e[38;2;0;0;255m▄`e[0m"
+            "${escape}[38;2;255;0;0m${escape}[48;2;0;0;255m${upperHalf}${escape}[0m"
+            "${escape}[38;2;255;0;0m${upperHalf}${escape}[0m"
+            "${escape}[38;2;0;0;255m${lowerHalf}${escape}[0m"
             ' '
         )
         $drawing.BlockCells.Count | Should -Be 4
