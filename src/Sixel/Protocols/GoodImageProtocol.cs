@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using Sixel.Terminal;
 using Sixel.Terminal.Models;
 
@@ -116,15 +115,19 @@ public static class GoodImageProtocol {
 
     /// <summary>Frames headers and an optional Base64 body. Booleans are headers without a value.</summary>
     public static string Encode(IEnumerable<string> headers, byte[]? body = null) {
+        return EncodeRange(headers, body is null ? default : new ArraySegment<byte>(body));
+    }
+
+    internal static string EncodeRange(IEnumerable<string> headers, ArraySegment<byte> body) {
         if (headers is null) throw new ArgumentNullException(nameof(headers));
-        var result = new StringBuilder(Start).Append(string.Join(",", headers));
-        if (body is not null) {
-            if (body.Length == 0) throw new ArgumentException("An image body cannot be empty.", nameof(body));
-            if (body.Length > MaxBodyBytes)
+        string prefix = Start + string.Join(",", headers);
+        if (body.Array is not null) {
+            if (body.Count == 0) throw new ArgumentException("An image body cannot be empty.", nameof(body));
+            if (body.Count > MaxBodyBytes)
                 throw new ArgumentException("The image body exceeds the protocol's 16 MB minimum limit.", nameof(body));
-            result.Append(";!").Append(Convert.ToBase64String(body));
+            return Base64Framing.Encode(prefix + ";!", body.Array, body.Offset, body.Count, Constants.ST);
         }
-        return result.Append(Constants.ST).ToString();
+        return prefix + Constants.ST;
     }
 
     /// <summary>o=s: uploads and renders a PNG at the cursor in one sequence.</summary>
@@ -136,6 +139,11 @@ public static class GoodImageProtocol {
     /// </summary>
     public static string Oneshot(byte[] data, GoodImageRender render, GoodImageFormat format,
         int width = 0, int height = 0, bool requestStatus = false, IEnumerable<string>? headers = null) {
+        return OneshotRange(data is null ? default : new ArraySegment<byte>(data), render, format, width, height, requestStatus, headers);
+    }
+
+    internal static string OneshotRange(ArraySegment<byte> data, GoodImageRender render, GoodImageFormat format,
+        int width = 0, int height = 0, bool requestStatus = false, IEnumerable<string>? headers = null) {
         if (render is null) throw new ArgumentNullException(nameof(render));
         if (render.Crop.HasValue) throw new ArgumentException("Oneshot rendering has no crop; upload and render by name.", nameof(render));
         var entries = new List<string> { "o=s", Number('f', (int)format) };
@@ -143,26 +151,31 @@ public static class GoodImageProtocol {
         AddRender(entries, render);
         if (requestStatus) entries.Add("s");
         if (headers is not null) entries.AddRange(headers);
-        return Encode(entries, data);
+        return EncodeRange(entries, data);
     }
 
     /// <summary>o=u: stores a named image for later o=r renders.</summary>
     public static string Upload(string name, byte[] data, GoodImageFormat format = GoodImageFormat.Png,
         int width = 0, int height = 0, bool requestStatus = false, IEnumerable<string>? headers = null) {
+        return UploadRange(name, data is null ? default : new ArraySegment<byte>(data), format, width, height, requestStatus, headers);
+    }
+
+    internal static string UploadRange(string name, ArraySegment<byte> data, GoodImageFormat format = GoodImageFormat.Png,
+        int width = 0, int height = 0, bool requestStatus = false, IEnumerable<string>? headers = null) {
         var entries = new List<string> { "o=u", "n=" + CheckName(name), Number('f', (int)format) };
         AddPixels(entries, data, format, width, height);
         if (requestStatus) entries.Add("s");
         if (headers is not null) entries.AddRange(headers);
-        return Encode(entries, data);
+        return EncodeRange(entries, data);
     }
 
-    private static void AddPixels(List<string> headers, byte[] data, GoodImageFormat format, int width, int height) {
-        if (data is null) throw new ArgumentNullException(nameof(data));
+    private static void AddPixels(List<string> headers, ArraySegment<byte> data, GoodImageFormat format, int width, int height) {
+        if (data.Array is null) throw new ArgumentNullException(nameof(data));
         if (format is GoodImageFormat.Rgb or GoodImageFormat.Rgba) {
             if (width <= 0 || height <= 0)
                 throw new ArgumentException("Raw RGB and RGBA images need a pixel width and height.", nameof(width));
             long expected = (long)width * height * (format == GoodImageFormat.Rgb ? 3 : 4);
-            if (data.LongLength != expected)
+            if (data.Count != expected)
                 throw new ArgumentException("Raw pixel data does not match the width and height.", nameof(data));
         }
         if (width > 0) headers.Add(Number('w', width));

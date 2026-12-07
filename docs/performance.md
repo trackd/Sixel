@@ -1,0 +1,314 @@
+# Encoding performance check — 2026-12-07
+
+This pass inspected Kitty framing, Sixel pixel/run encoding, GIF playback, inline images,
+Good Image Protocol and text fallbacks. Changes concentrate on two demonstrated Kitty allocation
+hotspots. Cursor handling, sizing, image quality and protocol controls are unchanged.
+
+## Changes and measurements
+
+`KittyProtocol.WriteTo` previously allocated a base64 string, packet builder and packet string for
+each chunk. Tmux wrapping allocated additional copies. It now writes framing directly and reuses
+one base64 character buffer per command. .NET 8 rents that buffer and returns it in `finally`,
+including writer failures; net472 uses one command-local array without adding dependencies.
+
+The legacy ImageSharp Kitty encoder now reads the PNG stream's existing buffer and writes base64
+chunks directly into the final string. It no longer copies the PNG array, creates a full base64
+string, allocates substring chunks or builds another full output buffer.
+
+Measured allocations per operation on .NET 8.0.34:
+
+| Scenario | Before | After | Reduction |
+|---|---:|---:|---:|
+| Write 256 KiB payload to a sink | 2,836,819 B | 1,211 B | >99.9% |
+| Same transfer with tmux wrapping | 4,246,003 B | 1,211 B | >99.9% |
+| Return encoded 256 KiB payload as a string | 4,246,882 B | 1,411,087 B | 66.8% |
+| Same returned string with tmux wrapping | 5,657,740 B | 1,413,358 B | 75.0% |
+| Legacy Kitty conversion of a 512x256 PNG | 7,878,648 B | 3,787,472 B | 51.9% |
+
+The temporary dependency-free diagnostic is in `artifacts/performance/Perf.csproj` with
+`before.json` and `after.json`. Inputs were generated with fixed random seeds before measurement;
+five warmed batches recorded process-wide allocated bytes and elapsed time, reporting medians.
+It also checked 4 KiB and 4 MiB payloads. SHA-256 hashes of all encoded outputs matched before and
+after. Streaming measurements exclude terminal I/O and do not establish terminal drawing speed.
+Elapsed times improved in this run, but are indicative only: this was not a BenchmarkDotNet run
+with statistical confidence intervals. No benchmark dependency was added to the module.
+
+## Validation
+
+- `StreamedFramePacketsPreserveExactWireBytes`: fixed expected frame packets, minimum chunk size,
+  a padded final chunk, ordinary/tmux transport, UTF-8 stream output and continued writer use.
+- `StreamingFailurePropagatesAndLaterEncodingStillWorks`: a failing transport throws its original
+  exception and a later encoding still returns the exact expected packet.
+- `LegacyKittyPreservesPngBytesAndChunkFraming`: independently generated PNG/base64 output matches
+  all legacy packet bytes across multiple chunks.
+- Existing protocol tests cover compression, references, control-only commands and chunk boundaries.
+- `build.ps1` passed 2,247 .NET tests and 93 Pester tests, with the two optional consumer checks
+  skipped because their manifest environment variables were unset. Those two checks then passed
+  separately with the actual local TextMate and Fullscreen manifests, in both import orders.
+- Both net472 and net8.0 built with zero warnings/errors. An explicit Windows PowerShell
+  `-NoProfile` smoke test passed exact normal and tmux frame-packet comparisons against net472.
+
+These are output-equivalence tests; the allocation measurements establish the performance change.
+No additional visual terminal tests were run for this byte-preserving optimization.
+
+## Scan checklist
+
+The following source-wide recipe hits were recorded before classifying findings. Counts are
+signals requiring inspection, not counts of defects; generated `bin`/`obj` files were excluded.
+
+| Recipe | Hits |
+|---|---:|
+| Literal IndexOf without comparison | 0 |
+| Substring calls | 14 |
+| Literal StartsWith/EndsWith without comparison | 0 |
+| Literal Contains without comparison | 2 |
+| Parameterless ToLower/ToUpper | 0 |
+| Three chained Replace calls | 0 |
+| params declarations | 1 |
+| All/Any with char predicate | 0 |
+| Static Dictionary / FrozenDictionary | 3 / 0 |
+| Explicit List / Dictionary allocations | 13 / 7 |
+| CurrentCulture comparer | 0 |
+| Select/Where/Cast/Take/Aggregate calls | 9 |
+| Sealed / unsealed non-static class declarations | 28 / 7 |
+
+Two moderate findings were addressed: per-chunk intermediate allocations and legacy whole-image
+copies. No critical finding was established. Small query-parser allocations were left alone;
+they do not repeat per pixel or per frame. Public classes were not sealed merely to satisfy a
+scan recipe, since that could break dependent modules. No speculative pooling or output changes
+were added to the Sixel/GIF paths.
+
+## Span and accelerated pixel follow-up
+
+Sixel now identifies identical RGBA runs before palette lookup, using `IndexOfAnyExcept` on uint
+row spans for long runs. Only equality uses the packed representation; channel extraction remains
+independent of endianness. The framework supplies SIMD dispatch and remainder handling, with no
+custom intrinsics or unsafe loads. A scalar .NET Framework run scanner feeds the same shared encoder.
+Adjacent transparent runs with different hidden RGB values still coalesce exactly as before.
+
+Blocks and Braille read ImageSharp row spans instead of repeatedly using the frame indexer.
+The initial Sixel palette buffer is capped at 8,192 characters, and still grows when necessary.
+Raw RGB extraction uses ImageSharp's `PixelOperations<Rgba32>.ToRgb24` over row spans instead of
+writing three channels per pixel. RGBA extraction keeps the existing bulk-copy path. These changes
+do not alter alpha thresholds, alpha-weighted colour averaging, sizing, formatting or cursor control.
+
+Paired measurements of 640x360 inputs, in microseconds per encoding/conversion:
+
+| Isolated stage | Before | After | Ratio (before/after) |
+|---|---:|---:|---:|
+| Sixel, solid | 1,933.2 | 56.4 | 34.3x |
+| Sixel, 32-pixel stripes | 2,907.4 | 420.5 | 6.9x |
+| Sixel, seeded 16-colour noise | 7,667.7 | 7,847.2 | 0.98x |
+| Blocks, seeded noise | 22,035.4 | 18,090.2 | 1.22x |
+| Braille, seeded noise | 7,048.1 | 6,473.3 | 1.09x |
+| RGB packing, seeded noise | 999.2 | 272.7 | 3.66x |
+
+Run detection is a trade-off: noisy and mixed-alpha Sixel inputs were approximately 2–3% slower,
+while long runs benefited substantially. At 640x360 the palette capacity change saved 41,216 bytes
+per Sixel frame in these cases. Row-span traversal adds small delegate/closure allocations; it is a
+CPU optimization, not an allocation reduction. The isolated RGB conversion allocated the same
+output buffer as before. These timings do not predict complete cmdlet or terminal rendering speed.
+
+`artifacts/performance/pixels/Paired.csproj` compiled the saved scalar encoders beside the current
+ones and alternated their execution order over nine warmed measurement batches, with tiered
+compilation disabled. It covered both 192x96 and 640x360 solid, striped, noisy and mixed-alpha inputs.
+All 32 paired outputs matched exactly, including RGB bytes. This remains a dependency-free
+diagnostic rather than a statistical BenchmarkDotNet result.
+
+Validation adds exact packet expectations at run/vector boundaries, interruptions within runs,
+palette order and transparent-run merging; partial Blocks/Braille cells and alpha-weighted colours;
+and RGB/RGBA channel preservation across 16 widths and 13 alpha values. Test names are in
+`PixelLoopTests.cs`. The full 2,309-test .NET suite also passed in separate x64 processes with AVX2
+disabled and with all hardware intrinsics disabled, both with ReadyToRun disabled. Windows
+PowerShell/net472 passed exact Sixel output comparisons at 16 run lengths. No ARM execution or
+new visual terminal tests were performed for this output-equivalent pixel-loop change.
+
+## Remaining-loop audit
+
+Read-only sampled pixels in Blocks and Braille now use `ref readonly`, matching Sixel. `Rgba32`
+is only four bytes, and the JIT can already eliminate copies; this consistency change has no
+separately established speedup. RGB/RGBA already use bulk conversion/copy APIs. Packed integer
+loops do not benefit from mechanically replacing integer locals with references. Histogram
+updates already use `ref`, and the error-diffusion loop retains its order-dependent traversal.
+
+The audit found two actual allocation sources in Windows PowerShell's text fallback: an eight-int
+dot-index array allocated for every Braille cell, and interpolated ANSI strings built per cell.
+Dot positions now come from the same scalar bit mapping, and ANSI components append directly to
+the output builder. The wire text and transparency behavior are unchanged.
+
+A Windows PowerShell paired diagnostic loaded the saved and current net472 assemblies together.
+Opaque and mixed-alpha 120x40-cell output matched exactly for both Blocks and Braille. Across
+seven alternating warmed batches, allocated bytes per conversion changed as follows:
+
+| Framework fallback | Before | After |
+|---|---:|---:|
+| Blocks, opaque | 3,094,851 | 1,784,935 |
+| Blocks, mixed alpha | 3,076,217 | 1,766,391 |
+| Braille, opaque | 2,009,552 | 1,085,904 |
+| Braille, mixed alpha | 2,009,320 | 1,085,672 |
+
+This is about 42% less allocation for Blocks and 46% less for Braille, including the unchanged
+resize/raster stages. The diagnostic uses AppDomain allocation monitoring and is stored in
+`artifacts/performance/ref-loops/DrawingMeasure.ps1`. New Windows PowerShell fixture assertions
+cover all eight individual Braille dots and all four top/bottom transparency combinations with
+exact ANSI output, rather than only testing that a glyph or colour sequence is present.
+
+## Full protocol and cmdlet hot-path audit
+
+The audit inventoried all 24 files under `Protocols` and `Cmdlet`, including the new shared
+base64 framer, and followed their calls into image backends, formatting, sizing and terminal probing.
+
+### Scan execution
+
+Source-wide matching-line counts, excluding generated `bin`/`obj` files, before classification:
+
+| Recipe | Matching lines |
+|---|---:|
+| Substring / ToArray | 14 / 12 |
+| Case-normalization calls / parameterless culture-sensitive calls | 5 / 0 |
+| params / character-predicate LINQ | 1 / 0 |
+| Select, Where, Cast, Take, Aggregate, Any or All | 19 |
+| Explicit List / Dictionary allocations | 13 / 7 |
+| Static Dictionary / FrozenDictionary | 3 / 0 |
+| Sealed / unsealed non-static class declarations | 28 / 6 |
+| Literal IndexOf / StartsWith / EndsWith without comparison | 0 / 0 / 0 |
+| Literal Contains without comparison | 2 |
+| Three chained Replace calls / CurrentCulture comparer | 0 / 0 |
+| Per-call explicit Regex construction / GeneratedRegex | 0 / 1 |
+| GetAwaiter().GetResult / Task.Run | 8 / 0 |
+| Stream async operations / stackalloc / string.Format | 2 / 0 / 1 |
+
+These are inspection signals, not demonstrated defects. HttpClient instances use static fields
+with target-typed construction; none is created per request. Synchronous PowerShell cmdlet lifecycle
+methods account for the blocking network calls; this pass did not introduce async wrappers or
+change timeout behavior. The full recipe output is `artifacts/performance/all/scan.json`.
+
+### Changes kept
+
+Three moderate allocation findings were addressed:
+
+1. **Inline Images:** encode into the final string, use the existing PNG/GIF stream buffer, and
+   remove the intermediate PNG array/readback in the conversion path. Exposed MemoryStream slices
+   retain their origin offsets. Custom subclasses still execute their own Read implementation.
+2. **Good Image Protocol:** frame the payload directly into the final string instead of creating
+   a full base64 string and another output builder. The framework target uses a bounded character
+   buffer and preserves the same wire output without adding dependencies.
+3. **Base64 cmdlet input:** all four conversion cmdlets share decoding that avoids copying the
+   data-URI suffix on .NET 8. MIME whitespace is counted before allocation so it does not cause a
+   second decoded array. Prefix matching uses allocation-free regex match enumeration. On net472,
+   the framework's culture-aware regex cache replaces per-call compiled-regex construction.
+
+Allocation measurements for a 256 KiB payload, in bytes per isolated operation:
+
+| Stage | Before | After | Reduction |
+|---|---:|---:|---:|
+| Good Image framing | 2,115,115 | 699,516 | 66.9% |
+| Inline framing, exposed stream buffer | 2,376,783 | 699,684 | 70.6% |
+| Inline framing, private stream buffer | 2,376,783 | 962,909 | 59.5% |
+| Inline framing, forward-only short reads | 2,903,302 | 1,224,221 | 57.8% |
+| Decode data URI | 961,387 | 262,252 | 72.7% |
+| Decode MIME-wrapped data URI | 979,787 | 262,252 | 73.2% |
+
+Plain and MIME-wrapped base64 without a URI prefix keep approximately the same allocation as the
+framework decoder. Measurements covered 3-byte, 4 KiB and 256 KiB inputs, with setup outside the
+measured operations. All measured payload hashes matched. The temporary diagnostic is
+`artifacts/performance/all/All.csproj`; its `reference` argument compares decoding with the original
+TrimBase64 + Convert.FromBase64String expression. Timing remains diagnostic, not a statistical
+benchmark or a claim about complete cmdlet/terminal throughput.
+
+### Per-path conclusions
+
+| Path | Result |
+|---|---|
+| Sixel, both backends | Existing run aggregation, row spans and palette-capacity improvements retained; final strings remain owned outputs. |
+| Sixel GIF conversion/playback | Retained frame strings are the public playback data. Playback reuses encoded frames and its frame-start string; no new per-frame builder was found. |
+| Legacy Kitty | Previous direct final-string encoding retained. |
+| Kitty commands, animation, compression | Previous reusable chunk buffer retained. PNG frame cloning and compressed-buffer copies remain candidates requiring separate profiling and lifetime validation. |
+| Kitty placeholders, replies, sessions and transfers | Per-cell marks are cached. Small header/parser allocations and defensive ownership snapshots retained; resource ownership and acknowledgements unchanged. |
+| Inline Images | Removed full intermediate strings and conversion-buffer copies; animation and caller stream ownership tested. |
+| Good Image Protocol | Removed full base64 intermediate. Original-source buffering remains for exact PNG passthrough and backend lifetime handling. |
+| Blocks and Braille | Previous row-span/reference and framework-allocation improvements retained. No further measured SIMD opportunity established. |
+| ConvertTo-Sixel, ConvertTo-SixelGif, ConvertTo-Kitty, ConvertTo-GoodImage | Shared source decoding improved. Output metadata remains independent per object. Small case-normalization allocations are lower priority than image buffers. |
+| Show-SixelGif and TerminalExecution | Cancellation handlers, terminal ownership checks and lazy probe guards retained. They do not allocate a new encoder per displayed frame. |
+
+No additional handwritten vectors were justified. Base64 conversion, span searches and ImageSharp
+pixel conversion already provide accelerated implementations. Variable-length framing and palette
+dictionaries are poor targets for extra SIMD; diffusion traversal has ordering dependencies.
+HTTP response buffering was identified as a follow-up, but switching completion modes without
+preserving body-download timeouts and response lifetimes would change behavior.
+
+Validation includes fixed expected framing, chunk/padding boundaries, nonzero MemoryStream origins,
+nonseekable short reads, custom stream overrides, animated inline frame delays, malformed base64,
+MIME line breaks and data-URI equality through every conversion cmdlet. Windows PowerShell checks
+also cover en-US/tr-TR culture changes against the original prefix-matching behavior.
+
+Final full build: both target frameworks published with zero warnings/errors; 2,356 .NET tests
+and 98 Pester tests passed with no skips, including actual TextMate/Fullscreen imports. The .NET
+suite also passed with all hardware intrinsics and ReadyToRun disabled. TRX and Pester XML reports
+were parsed successfully. The module output artifact is updated; no new terminal visual checks
+were needed to establish the encoder byte equivalence measured here.
+
+## PNG frame-copy follow-up
+
+The single-frame pixel clone is retained. ImageSharp's public PNG encoder accepts an image, not
+an arbitrary frame; that clone preserves frame selection, metadata isolation and support for
+segmented pixel storage. This pass does not replace it with a borrowed pixel-memory wrapper or
+temporarily remove frames from their owner.
+
+The redundant **encoded PNG byte copy** is removed instead. `FramePngBuffer` returns an internal
+managed-array range containing only the bytes written to the stream. The array is ordinary
+MemoryStream storage, not a rented ImageSharp buffer. The range keeps it alive after the temporary
+stream and cloned/rendered frame are disposed, without keeping the image or stream alive.
+
+Kitty's internal range writer validates payload counts, chunks only the specified range, and
+records the valid PNG count in `S` before compression. Compression likewise consumes its completed
+stream buffer directly. Existing byte-array APIs and transfer resources still receive independent,
+exact-length arrays when their contracts require them. Good Image encoding and the affected
+net472 legacy Kitty/inline paths also use the internal PNG range. Original PNG passthrough remains
+unchanged.
+
+End-to-end new-Kitty conversion measurements for 512x256 inputs, including decode and PNG encode:
+
+| Source/output | Before allocated bytes | After | Reduction |
+|---|---:|---:|---:|
+| Static PNG, uncompressed transfer | 5,434,149 | 4,984,013 | 8.3% |
+| Static PNG, compressed transfer | 6,932,027 | 6,025,589 | 13.1% |
+| Three-frame GIF, PNG frame transfers | 4,426,728 | 4,041,096 | 8.7% |
+| Three-frame GIF, compressed PNG transfers | 5,577,688 | 4,806,400 | 13.8% |
+
+All four encoded-output hashes matched the saved baseline. These figures come from the temporary
+dependency-free diagnostic `artifacts/performance/png/Png.csproj`, with setup outside measurement
+and five warmed batches; they are not a statistical throughput guarantee.
+
+`PngFrameBufferTests` compares returned PNG bytes against the original CloneFrame + SaveAsPng path,
+checks single-frame output for PNG/GIF/APNG sources, retains animation/poster metadata, and verifies
+that earlier buffers survive later frames, image mutation, resize, backend disposal and garbage
+collection. Range tests cover nonzero offsets, unused capacity, raw byte validation, compression,
+tmux and Good Image/inline framing. A Windows PowerShell fixture additionally decodes both compressed
+PNG animation frames and verifies their colours and reported uncompressed lengths.
+
+Final PNG follow-up validation: net472 and net8.0 published with zero warnings/errors; all 2,366
+.NET tests and 99 Pester tests passed with no skips, including TextMate/Fullscreen integration.
+The TRX/Pester reports parsed successfully. Network request and timeout behavior was outside this
+PNG-buffer change.
+
+## Logic shortcuts and visual recheck
+
+Blocks, Braille and the framework text renderer now return opaque immediately for alpha >= 240.
+Every existing transparency clause requires alpha < 240, so this skips luminance calculation
+without changing classification or alpha-weighted colour. Tests compare all 256 alpha values
+across dark threshold colours and saturated colours against the previous rules.
+
+Kitty's writer now parses its already-materialized controls directly rather than copying the
+private list again. The general parser still takes its own snapshot, and single-pass input,
+duplicate-control errors and the `control` error parameter name remain tested.
+
+Paired warmed 640x360 measurements showed 10.2% less Blocks encoding time and 13.7% less Braille
+encoding time for opaque input, and 5.5%/2.2% less for mixed alpha. A small Kitty command allocated
+1,121 rather than 1,201 bytes, saving 80 bytes per command. Outputs matched exactly. Measurements
+are in `artifacts/performance/logic/results.json` and remain diagnostic rather than statistical
+throughput guarantees. The full build passed 2,368 .NET tests and 99 Pester tests, including consumers.
+
+Visual output was rechecked in the Contour PR candidate, Rio 0.5.32 and Zellij's native 0.46.1 GUI.
+See the follow-up in [terminal compatibility](terminal-compatibility.md) for the observed passing
+cases and terminal-specific rendering exceptions; a passing cursor report is not a blanket visual pass.

@@ -138,22 +138,22 @@ public sealed partial class KittyPreviewTests {
     }
 
     [Theory]
-    [InlineData(20, false, 'T', true)]
-    [InlineData(60, false, 'T', true)]
-    [InlineData(60, true, 'T', false)]
-    [InlineData(60, false, 't', false)]
-    public void ExplicitCursorMovementReservesRowsWithoutImplicitGraphicsMovement(int height, bool noMove, char action, bool moves) {
+    [InlineData(20, false, 'T')]
+    [InlineData(60, false, 'T')]
+    [InlineData(60, true, 'T')]
+    [InlineData(60, false, 't')]
+    public void KittyOutputHasNoCursorSuffixAndHonorsExplicitNoMove(int height, bool noMove, char action) {
         using var image = new Image<Rgba32>(20, height);
         using var source = new MemoryStream();
         image.SaveAsPng(source);
         source.Position = 0;
         var result = KittyImage.Encode(source, new KittyImageOptions {
-            ExplicitCursorMove = true, NoCursorMove = noMove, Action = action
+            NoCursorMove = noMove, Action = action
         });
         string header = Packets(result.Text)[0].Groups["header"].Value;
-        Assert.Equal(moves || noMove, header.Split(',').Contains("C=1"));
+        Assert.Equal(noMove, header.Split(',').Contains("C=1"));
         int end = result.Text.LastIndexOf("\u001b\\", StringComparison.Ordinal) + 2;
-        Assert.Equal(moves ? string.Concat(Enumerable.Repeat("\r\n", height / 20 - 1)) + "\r" : "", result.Text.Substring(end));
+        Assert.Equal("", result.Text.Substring(end));
     }
 
     [Fact]

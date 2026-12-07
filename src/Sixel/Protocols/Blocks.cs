@@ -40,15 +40,19 @@ public static class Blocks {
     internal static string ProcessFrameBlocks(ImageFrame<Rgba32> frame) {
         var _buffer = new StringBuilder(frame.Width * frame.Height * 6);
 
-        for (int y = 0; y < frame.Height; y += 2) {
-            for (int x = 0; x < frame.Width; x++) {
-                Rgba32 topPixel = frame[x, y];
-                Rgba32 bottomPixel = y + 1 < frame.Height ? frame[x, y + 1] : s_transparent;
+        frame.ProcessPixelRows(rows => {
+            for (int y = 0; y < rows.Height; y += 2) {
+                ReadOnlySpan<Rgba32> top = rows.GetRowSpan(y);
+                ReadOnlySpan<Rgba32> bottom = y + 1 < rows.Height ? rows.GetRowSpan(y + 1) : default;
+                for (int x = 0; x < top.Length; x++) {
+                    ref readonly Rgba32 topPixel = ref top[x];
+                    ref readonly Rgba32 bottomPixel = ref (bottom.IsEmpty ? ref s_transparent : ref bottom[x]);
 
-                _buffer.ProcessPixelPairs(topPixel, bottomPixel);
+                    _buffer.ProcessPixelPairs(topPixel, bottomPixel);
+                }
+                _ = _buffer.AppendLine();
             }
-            _ = _buffer.AppendLine();
-        }
+        });
         return _buffer.ToString();
     }
     private static void ProcessPixelPairs(this StringBuilder _buffer, Rgba32 top, Rgba32 bottom) {
@@ -114,6 +118,7 @@ public static class Blocks {
         if (pixel.A <= 8) {
             return true;
         }
+        if (pixel.A >= 240) return false;
 
         float luminance = ((0.299f * pixel.R) + (0.587f * pixel.G) + (0.114f * pixel.B)) / 255f;
         return (pixel.A < 32 && luminance < 0.15f) ||

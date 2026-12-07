@@ -10,6 +10,9 @@ refdocs/*
 *.drawio
 !docs/en-US/*.md
 !docs/zh-CN/*.md
+!docs/kitty-preview.md
+!docs/terminal-compatibility.md
+!docs/performance.md
 !README.md
 sixlabors.lic
 /.local/

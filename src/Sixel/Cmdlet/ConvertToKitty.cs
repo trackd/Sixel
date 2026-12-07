@@ -204,7 +204,7 @@ public sealed class ConvertKittyCmdlet : PSCmdlet {
             switch (ParameterSetName) {
                 case "Path": source = File.OpenRead(SessionState.Path.GetUnresolvedProviderPathFromPSPath(Path)); break;
                 case "Stream": source = Stream; break;
-                case "Base64": source = new MemoryStream(Convert.FromBase64String(Compatibility.TrimBase64(Base64!))); break;
+                case "Base64": source = new MemoryStream(Compatibility.DecodeBase64(Base64!)); break;
                 case "Url":
                     using (var cancellation = new CancellationTokenSource(Timeout)) {
                         using HttpResponseMessage response = Client.GetAsync(Url, cancellation.Token).GetAwaiter().GetResult();
@@ -221,7 +221,6 @@ public sealed class ConvertKittyCmdlet : PSCmdlet {
                 ImageId = ImageId, ImageNumber = ImageNumber, PlacementId = PlacementId, Quiet = Quiet,
                 Compress = Compress.IsPresent, Animate = Animate.IsPresent, Placeholder = UnicodePlaceholder.IsPresent,
                 NoCursorMove = NoCursorMove.IsPresent, Tmux = Tmux.IsPresent, ChunkSize = ChunkSize, Control = Control,
-                ExplicitCursorMove = capabilities.Terminal == Terminals.Contour,
                 Cell = new CellSize { PixelWidth = CellWidth == 0 ? cached.PixelWidth : CellWidth, PixelHeight = CellHeight == 0 ? cached.PixelHeight : CellHeight }
             };
             var encoded = KittyImage.Encode(source, options);
@@ -231,6 +230,8 @@ public sealed class ConvertKittyCmdlet : PSCmdlet {
             output.Properties.Add(new PSNoteProperty("PixelWidth", encoded.Pixels.Width));
             output.Properties.Add(new PSNoteProperty("PixelHeight", encoded.Pixels.Height));
             output.Properties.Add(new PSNoteProperty("ImageId", ImageId));
+            if (action == 'T' && !NoCursorMove.IsPresent && !UnicodePlaceholder.IsPresent && !Tmux.IsPresent && Control.Length == 0)
+                ImageFormatting.Mark(output);
             WriteObject(output);
         }
         catch (Exception exception) {

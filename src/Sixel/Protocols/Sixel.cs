@@ -19,11 +19,13 @@ public static partial class Sixel {
             this.height = height;
             int capacity = width * height / 4;
             data = new StringBuilder(capacity);
-            paletteData = new StringBuilder(capacity / 2);
+            // Quantized images normally need at most 256 palette entries. Grow for
+            // unquantized input instead of reserving an image-sized palette buffer.
+            paletteData = new StringBuilder(Math.Min(capacity / 2, 8192));
             paletteData.StartSixel(width, height);
         }
 
-        internal void Pixel(byte red, byte green, byte blue, byte alpha) {
+        internal void Pixel(byte red, byte green, byte blue, byte alpha, int count) {
             int color = -1;
             if (alpha != 0) {
                 uint rgba = (uint)(red | green << 8 | blue << 16 | alpha << 24);
@@ -35,12 +37,12 @@ public static partial class Sixel {
             }
             if (color == lastColor || repeatCount == 0) {
                 lastColor = color;
-                repeatCount++;
+                repeatCount += count;
                 return;
             }
             WriteRun();
             lastColor = color;
-            repeatCount = 1;
+            repeatCount = count;
         }
 
         private void WriteRun() => data.AppendSixel(lastColor, repeatCount, (char)('?' + (1 << (row % 6))));

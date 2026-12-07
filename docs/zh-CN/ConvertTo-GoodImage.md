@@ -68,9 +68,14 @@ Good Image Protocol（DCS ! g）的预览编码器。这是一种以单元格为
 ConvertTo-Sixel -Protocol GoodImageProtocol 生成相同的默认输出；此 cmdlet 提供协议的其余部分。
 
 默认情况下，图像会在本地缩放以适应 Width 和 Height，填充到完整的单元格，并作为一个 PNG 发送
-（o=s,f=4,c,r,z=1,a=1）。会先预留行，因此图像保持光标所在的列，后续文本从图像下方的第 1 列
-继续，与其他协议一致。指定 Name 时改为按名称上传并渲染，这样还可以裁剪。
+（o=s,f=4,c,r,z=1,a=1）。输出仅包含协议内容，不预留行、不保存或恢复光标，也不添加换行。
+指定 Name 时改为按名称上传并渲染，这样还可以裁剪。
 Render、Release、QueryLimits 和 Command 生成其他操作。
+
+默认 PowerShell 7 显示通过图像格式视图放置普通图像，仅在交互式视口已知且图像能够放入时启用。
+赋值、字符串转换、管道使用方和 Set-Content 收到的字符串仍不带包装。Out-String 和 Out-File 会调用格式化。
+显式 UpdateCursor、AutoScroll、NoCursorMove 和 Header 参数会跳过自动显示放置。
+Windows PowerShell 5.1 保留原生字符串格式，避免拆分图像转义序列。
 
 终端必须在 DA1 回复中列出代码 90；第一次符合条件的执行会探测这一点，Force 会跳过检查。
 Contour 在配置中设置 images: good_image_protocol: true 后支持该协议。
@@ -84,7 +89,7 @@ Windows PowerShell 5.1 使用 System.Drawing，PowerShell 7 使用 ImageSharp；
 ConvertTo-GoodImage ./assets/cog.png -Width 20
 ```
 
-以 20 列宽显示图像，并将光标留在图像下方。
+生成 20 列宽图像的协议内容。使用 UpdateCursor 可请求终端移动光标。
 
 ### 示例 2：上传一次，以多种方式渲染
 
@@ -212,7 +217,7 @@ Accept wildcard characters: False
 
 ### -Render
 
-在光标处渲染之前以 Name 上传的图像（o=r）。由于 cmdlet 不知道图像尺寸，只有在指定 Height 时才会预留行。
+在光标处渲染之前以 Name 上传的图像（o=r）。Width 和 Height 设置协议中的单元格边界，不额外预留行。
 
 ```yaml
 Type: SwitchParameter
@@ -340,7 +345,7 @@ Accept wildcard characters: False
 
 ### -Height
 
-图像占用的行数（r）。放置的图像不会高于页面，因为 Contour 会把 r 限制为页面高度。
+图像占用的行数（r）。转换使用请求的边界，不根据当前终端视口高度进行限制。
 
 ```yaml
 Type: Int32
@@ -468,7 +473,7 @@ Accept wildcard characters: False
 
 ### -UpdateCursor
 
-要求终端将光标移到图像下方（u），而不是由 cmdlet 预留行。Contour 保持图像所在的列；规范规定为第 1 列。
+要求终端将光标移到图像下方（u）。默认不请求移动光标。Contour 保持图像所在的列；规范规定为第 1 列。
 
 ```yaml
 Type: SwitchParameter
@@ -500,7 +505,7 @@ Accept wildcard characters: False
 
 ### -NoCursorMove
 
-返回不预留行、不移动光标的原始序列，光标停留在图像左上角的单元格。
+禁止 UpdateCursor 请求。输出始终不带包装，不添加光标或放置序列。显式 Header 参数可覆盖协议头。
 
 ```yaml
 Type: SwitchParameter

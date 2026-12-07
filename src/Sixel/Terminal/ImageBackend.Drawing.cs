@@ -72,15 +72,20 @@ internal sealed partial class ImageBackend : IDisposable {
         return Protocols.Sixel.FrameToSixelString(sixelRaster);
     }
 
-    internal byte[] InlineBytes() {
+    internal string InlineText(ImageSize cells) {
         if (FrameCount > 1)
             throw new NotSupportedException("Resized inline animation requires PowerShell 7. Use ConvertTo-SixelGif or ConvertTo-Kitty -Animate on Windows PowerShell.");
-        return FrameBytes(0, 100);
+        return Protocols.InlineImage.ImageToInline(FramePngBuffer(0), cells.Width, cells.Height);
     }
 
     internal byte[] FrameBytes(int index, int pixelFormat) {
         using var frame = RenderFrame(index);
         return pixelFormat == 100 ? DrawingRaster.Png(frame) : new DrawingRaster(frame).Bytes(pixelFormat == 24 ? 3 : 4);
+    }
+
+    internal ArraySegment<byte> FramePngBuffer(int index) {
+        using var frame = RenderFrame(index);
+        return DrawingRaster.PngBuffer(frame);
     }
 
     public void Dispose() => image.Dispose();

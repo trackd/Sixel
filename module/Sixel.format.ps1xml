@@ -1,6 +1,24 @@
 ﻿<Configuration>
   <ViewDefinitions>
     <View>
+      <Name>Sixel.Terminal.Image</Name>
+      <OutOfBand />
+      <ViewSelectedBy>
+        <TypeName>Sixel.Terminal.Image</TypeName>
+      </ViewSelectedBy>
+      <CustomControl>
+        <CustomEntries>
+          <CustomEntry>
+            <CustomItem>
+              <ExpressionBinding>
+                <ScriptBlock>[Sixel.Terminal.ImageFormatting]::Format($_)</ScriptBlock>
+              </ExpressionBinding>
+            </CustomItem>
+          </CustomEntry>
+        </CustomEntries>
+      </CustomControl>
+    </View>
+    <View>
       <Name>Sixel.Terminal.Models.SixelGif</Name>
       <!-- OutOfBand: no group start/end blank lines, exactly one line per GIF,
            and a GIF no longer locks the shape of later objects in the same pipeline. -->

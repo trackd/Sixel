@@ -1,4 +1,5 @@
 #if !NET472
+using System.Runtime.InteropServices;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 using Sixel.Terminal.Models;
@@ -42,19 +43,16 @@ internal sealed class ImageBackend : IDisposable {
         ? Protocols.Braille.ImageToBraille(image, cells.Width, cells.Height)
         : (cells, Protocols.Blocks.ImageToBlocks(image, cells));
 
-    internal byte[] InlineBytes() {
+    internal string InlineText(ImageSize cells) {
         using var stream = new MemoryStream();
         if (FrameCount > 1) image.SaveAsGif(stream);
         else image.SaveAsPng(stream);
-        return stream.ToArray();
+        return Protocols.InlineImage.ImageToInline(stream, cells.Width, cells.Height);
     }
 
     internal byte[] FrameBytes(int index, int pixelFormat) {
         if (pixelFormat == 100) {
-            using var stream = new MemoryStream();
-            using Image<Rgba32> singleFrame = image.Frames.CloneFrame(index);
-            singleFrame.SaveAsPng(stream);
-            return stream.ToArray();
+            return FramePngBuffer(index).AsSpan().ToArray();
         }
         ImageFrame<Rgba32> frame = image.Frames[index];
         int channels = pixelFormat == 24 ? 3 : 4;
@@ -66,14 +64,23 @@ internal sealed class ImageBackend : IDisposable {
         int offset = 0;
         frame.ProcessPixelRows(accessor => {
             for (int row = 0; row < accessor.Height; row++) {
-                foreach (Rgba32 pixel in accessor.GetRowSpan(row)) {
-                    data[offset++] = pixel.R;
-                    data[offset++] = pixel.G;
-                    data[offset++] = pixel.B;
-                }
+                ReadOnlySpan<Rgba32> source = accessor.GetRowSpan(row);
+                int length = source.Length * 3;
+                Span<Rgb24> destination = MemoryMarshal.Cast<byte, Rgb24>(data.AsSpan(offset, length));
+                PixelOperations<Rgba32>.Instance.ToRgb24(image.Configuration, source, destination);
+                offset += length;
             }
         });
         return data;
+    }
+
+    internal ArraySegment<byte> FramePngBuffer(int index) {
+        using var stream = new MemoryStream();
+        using Image<Rgba32> singleFrame = image.Frames.CloneFrame(index);
+        singleFrame.SaveAsPng(stream);
+        // MemoryStream owns an ordinary managed array, not pooled image memory.
+        // The returned range keeps it alive after the stream and frame are disposed.
+        return new ArraySegment<byte>(stream.GetBuffer(), 0, checked((int)stream.Length));
     }
 
     public void Dispose() => image.Dispose();

@@ -1,5 +1,4 @@
 #if !NET472
-using System.Text;
 using System.Globalization;
 using Sixel.Terminal;
 using Sixel.Terminal.Models;
@@ -36,39 +35,32 @@ public static class KittyGraphics {
     internal static string Encode(Image<Rgba32> image, ImageSize imageSize) {
         using MemoryStream ms = new();
         image.SaveAsPng(ms);
-        byte[] imageBytes = ms.ToArray();
-        // Contour leaves the cursor in place after a placement; move it explicitly.
-        if (Compatibility.GetTerminalInfo().Terminal == Terminals.Contour) {
-            return KittyProtocol.Encode(["a=T", "f=100", "t=d", "q=2", "C=1",
-                KittyImage.Number('c', imageSize.Width), KittyImage.Number('r', imageSize.Height)], imageBytes) + KittyImage.CursorRows(imageSize.Height);
-        }
-        string base64Image = Convert.ToBase64String(imageBytes);
-        return ConvertToKittyGraphics(base64Image, imageSize);
+        return ConvertToKittyGraphics(ms.GetBuffer(), checked((int)ms.Length), imageSize);
     }
-    private static string ConvertToKittyGraphics(string base64Image, ImageSize imageSize) {
-        // basic implementation of kitty graphics protocol
-        StringBuilder sb = new();
-        int pos = 0;
-        while (pos < base64Image.Length) {
-            _ = sb.Append(Constants.KittyStart);
-            if (pos == 0) {
-                _ = sb.Append(Constants.KittyPos)
-                    .Append("t=d,q=2,c=").Append(imageSize.Width.ToString(CultureInfo.InvariantCulture))
-                    .Append(",r=").Append(imageSize.Height.ToString(CultureInfo.InvariantCulture)).Append(',');
+    private static string ConvertToKittyGraphics(byte[] image, int length, ImageSize imageSize) {
+        string first = Constants.KittyStart + Constants.KittyPos + "t=d,q=2,c=" +
+            imageSize.Width.ToString(CultureInfo.InvariantCulture) + ",r=" +
+            imageSize.Height.ToString(CultureInfo.InvariantCulture) + ',';
+        string continuation = Constants.KittyStart + "q=2,";
+        int base64Length = checked((length + 2) / 3 * 4);
+        int chunks = (base64Length + Constants.KittychunkSize - 1) / Constants.KittychunkSize;
+        int outputLength = checked(base64Length + first.Length + (chunks - 1) * continuation.Length + chunks * 6);
+        return string.Create(outputLength, (image, length, first, continuation), static (output, state) => {
+            int position = 0;
+            for (int offset = 0; offset < state.length;) {
+                string header = offset == 0 ? state.first : state.continuation;
+                header.AsSpan().CopyTo(output[position..]);
+                position += header.Length;
+                int count = Math.Min(Constants.KittychunkSize / 4 * 3, state.length - offset);
+                (offset + count < state.length ? "m=1;" : "m=0;").AsSpan().CopyTo(output[position..]);
+                position += 4;
+                Convert.TryToBase64Chars(state.image.AsSpan(offset, count), output[position..], out int written);
+                position += written;
+                Constants.ST.AsSpan().CopyTo(output[position..]);
+                position += Constants.ST.Length;
+                offset += count;
             }
-            else {
-                sb.Append("q=2,");
-            }
-            int remaining = base64Image.Length - pos;
-            string chunk = base64Image.Substring(pos, Math.Min(Constants.KittychunkSize, remaining));
-            pos += chunk.Length;
-            _ = pos < base64Image.Length ? sb.Append(Constants.KittyMore) : sb.Append(Constants.KittyFinish);
-            _ = sb.Append(Constants.Divider)
-                .Append(chunk)
-                .Append(Constants.ST);
-        }
-
-        return sb.ToString();
+        });
     }
 }
 #endif

@@ -20,9 +20,12 @@ public static partial class Sixel {
         var encoder = new FrameEncoder(raster.Width, raster.Height);
         for (int y = 0; y < raster.Height; y++) {
             int end = (y + 1) * raster.Width;
-            for (int index = y * raster.Width; index < end; index++) {
+            for (int index = y * raster.Width; index < end;) {
                 int pixel = raster.Pixels[index];
-                encoder.Pixel((byte)(pixel >> 16), (byte)(pixel >> 8), (byte)pixel, (byte)(pixel >> 24));
+                int next = index + 1;
+                while (next < end && raster.Pixels[next] == pixel) next++;
+                encoder.Pixel((byte)(pixel >> 16), (byte)(pixel >> 8), (byte)pixel, (byte)(pixel >> 24), next - index);
+                index = next;
             }
             encoder.EndRow();
         }

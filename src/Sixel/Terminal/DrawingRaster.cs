@@ -76,6 +76,12 @@ internal sealed class DrawingRaster {
         return stream.ToArray();
     }
 
+    internal static ArraySegment<byte> PngBuffer(Bitmap image) {
+        using var stream = new MemoryStream();
+        image.Save(stream, ImageFormat.Png);
+        return new ArraySegment<byte>(stream.GetBuffer(), 0, checked((int)stream.Length));
+    }
+
     internal static int FrameCount(Image image) => image.FrameDimensionsList.Contains(FrameDimension.Time.Guid)
         ? image.GetFrameCount(FrameDimension.Time) : 1;
 

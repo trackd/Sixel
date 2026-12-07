@@ -21,14 +21,19 @@ public sealed class KittyCapabilities {
     public string? Version { get; internal set; }
     public string Evidence { get; internal set; } = "No runtime response; terminal environment only.";
     public CapabilitySupport DirectTransmission { get; internal set; }
+    public CapabilitySupport IndexedColor { get; internal set; }
     public CapabilitySupport UnicodePlaceholders { get; internal set; }
     public CapabilitySupport Animation { get; internal set; }
+    /// <summary>Overwrite composition (X=1) for animation frames, required by automatic animation.</summary>
+    public CapabilitySupport FrameOverwrite { get; internal set; }
     public CapabilitySupport FrameComposition { get; internal set; }
     public CapabilitySupport RelativePlacements { get; internal set; }
     /// <summary>Source rectangles (x, y, w, h) that crop the image on a=p and a=T.</summary>
     public CapabilitySupport SourceRectangle { get; internal set; }
     public CapabilitySupport ImageNumbers { get; internal set; }
+    /// <summary>Protocol support only; use KittySession.ExecuteTransfer with a=q to verify resource accessibility.</summary>
     public CapabilitySupport FileTransfer { get; internal set; }
+    /// <summary>Protocol support only; use KittySession.ExecuteTransfer with a=q to verify resource accessibility.</summary>
     public CapabilitySupport SharedMemory { get; internal set; }
 
     /// <summary>One feature query of the runtime probe: its own image id, the action it asks about, and its keys.</summary>
@@ -51,11 +56,12 @@ public sealed class KittyCapabilities {
     internal static readonly FeatureQuery RelativeQuery = new(33, 'p', "P=1", "Q=1", "H=1", "V=1");
     internal static readonly FeatureQuery TransmitQuery = new(34, 'T', "f=100", "t=d", "o=z", "s=1", "v=1", "U=1");
     internal static readonly FeatureQuery AnimationQuery = new(35, 'a');
-    internal static readonly FeatureQuery FrameQuery = new(36, 'f');
+    internal static readonly FeatureQuery FrameQuery = new(36, 'f', "r=1", "X=1");
     internal static readonly FeatureQuery CompositionQuery = new(37, 'c');
     internal static readonly FeatureQuery[] FeatureQueries = [PlacementQuery, RelativeQuery, TransmitQuery, AnimationQuery, FrameQuery, CompositionQuery];
 
-    internal static bool IsFeatureQueryId(uint id) => FeatureQueries.Any(query => query.Id == id);
+    internal const uint IndexedQueryId = 38;
+    internal static bool IsFeatureQueryId(uint id) => id == IndexedQueryId || FeatureQueries.Any(query => query.Id == id);
 
     internal static KittyCapabilities Detect(Terminals terminal, string? version, bool? direct, IReadOnlyDictionary<uint, KittyResponse>? features = null) {
         var result = new KittyCapabilities {
@@ -71,10 +77,11 @@ public sealed class KittyCapabilities {
             result.UnicodePlaceholders = CapabilitySupport.Unsupported;
         }
         if (terminal == Terminals.Kitty) {
-            result.FileTransfer = CapabilitySupport.Supported;
-            result.SharedMemory = CapabilitySupport.Supported;
+            // Terminal identity cannot prove access to client-local files or shared memory (e.g. SSH).
             result.SourceRectangle = CapabilitySupport.Supported;
+            result.IndexedColor = Since(version, new Version(0, 50, 0));
             result.Animation = Since(version, new Version(0, 20, 0));
+            result.FrameOverwrite = Since(version, new Version(0, 20, 0));
             result.FrameComposition = Since(version, new Version(0, 22, 0));
             result.UnicodePlaceholders = Since(version, new Version(0, 28, 0));
             result.RelativePlacements = Since(version, new Version(0, 31, 0));
@@ -91,6 +98,8 @@ public sealed class KittyCapabilities {
     /// action (e=) is evidence; any other reply, or none, leaves the capability as the table has it.
     /// </summary>
     private void ApplyFeatureReplies(IReadOnlyDictionary<uint, KittyResponse> replies) {
+        if (replies.TryGetValue(IndexedQueryId, out KittyResponse? indexed) && !indexed.FeatureAction.HasValue)
+            IndexedColor = indexed.Success ? CapabilitySupport.Supported : CapabilitySupport.Unsupported;
         var used = new List<string>();
         IReadOnlyDictionary<char, string>? Echoed(FeatureQuery query) {
             if (!replies.TryGetValue(query.Id, out KittyResponse? reply) || !reply.Success || reply.FeatureAction != query.Action)
@@ -99,7 +108,7 @@ public sealed class KittyCapabilities {
             return reply.FeatureKeys;
         }
         static CapabilitySupport All(IReadOnlyDictionary<char, string> keys, string wanted) =>
-            wanted.All(keys.ContainsKey) ? CapabilitySupport.Supported : CapabilitySupport.Unsupported;
+            wanted.All(key => keys.TryGetValue(key, out string? value) && value == "1") ? CapabilitySupport.Supported : CapabilitySupport.Unsupported;
 
         CapabilitySupport? placeholders = null;
         if (Echoed(PlacementQuery) is { } placement) {
@@ -113,7 +122,9 @@ public sealed class KittyCapabilities {
         if (placeholders.HasValue) UnicodePlaceholders = placeholders.Value;
         // An echoed e=<action> means the terminal implements that action; native animation needs a and f.
         bool animation = Echoed(AnimationQuery) is not null;
-        bool frames = Echoed(FrameQuery) is not null;
+        var frameKeys = Echoed(FrameQuery);
+        bool frames = frameKeys is not null;
+        if (frameKeys is not null) FrameOverwrite = All(frameKeys, "X");
         if (animation && frames) Animation = CapabilitySupport.Supported;
         if (Echoed(CompositionQuery) is not null) FrameComposition = CapabilitySupport.Supported;
         if (used.Count > 0)
@@ -135,9 +146,11 @@ public sealed class KittyCapabilities {
         if (action == 'q') return;
         if (DirectTransmission == CapabilitySupport.Unsupported)
             Require(DirectTransmission, "Kitty graphics", allowUnknown: false);
+        if (keys.TryGetValue('f', out string? format) && format is "8" or "16") Require(IndexedColor, "indexed color");
         if (placeholder || Nonzero(keys, 'U')) Require(UnicodePlaceholders, "Unicode placeholders");
         if (animate || action is 'f' or 'a' || (action == 'd' && keys.TryGetValue('d', out string? deletion) && deletion is "f" or "F"))
             Require(Animation, "native animation");
+        if (animate || (action == 'f' && Nonzero(keys, 'X'))) Require(FrameOverwrite, "animation frame overwrite (X=1)");
         if (action == 'c') Require(FrameComposition, "frame composition");
         if (Nonzero(keys, 'P')) Require(RelativePlacements, "relative placements");
         // Cropping is part of the base protocol and widely implemented: only a known lack of it blocks.

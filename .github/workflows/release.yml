@@ -2,6 +2,17 @@ name: Release
 
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      increment:
+        description: Version component to increment (Minor or Build)
+        type: string
+        default: Minor
+    secrets:
+      SIXLABORS_LICENSE_KEY:
+        required: true
+      NUGETAPIKEY:
+        required: true
 
 permissions:
   contents: read
@@ -27,8 +38,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Select next minor version
+      - name: Select release version
         id: version
+        env:
+          VERSION_INCREMENT: ${{ inputs.increment || 'Minor' }}
         run: |
           $ErrorActionPreference = 'Stop'
           $manifest = Import-PowerShellDataFile ./module/Sixel.psd1
@@ -48,12 +61,7 @@ jobs:
               if ([int]$_.Exception.Response.StatusCode -ne 404) { throw }
               $publishedVersions = @()
           }
-          foreach ($publishedVersion in $publishedVersions) {
-              if ($publishedVersion -like '*-*') { continue }
-              $published = [version](($publishedVersion -split '\+', 2)[0])
-              if ($published -gt $baseVersion) { $baseVersion = $published }
-          }
-          $version = [version]::new($baseVersion.Major, $baseVersion.Minor + 1, 0)
+          $version = ./.github/Get-NextReleaseVersion.ps1 -Version $baseVersion -PublishedVersion $publishedVersions -Increment $env:VERSION_INCREMENT
           "version=$version" >> $env:GITHUB_OUTPUT
           Write-Host "Release version: $version"
 

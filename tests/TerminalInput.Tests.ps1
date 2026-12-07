@@ -59,6 +59,28 @@ Describe 'Interactive terminal input regressions' -Tag 'Integration', 'TerminalI
         $result.ExitCode | Should -Be 0 -Because "the isolated exchange must complete; trace: $($result.WirePath)"
     }
 
+    It 'Formats all four image protocols at display time without probing or changing modes' -Skip:(-not $IsWindows) {
+        $scenarioOutput = & dotnet $diagnosticAssembly $conptyLibrary format 2>&1
+        $LASTEXITCODE | Should -Be 0
+        $report = ($scenarioOutput -join [Environment]::NewLine) | ConvertFrom-Json
+        $report.ChildExited | Should -BeTrue
+        $child = $report.Child | ConvertFrom-Json
+        $child.Error | Should -BeNullOrEmpty
+        $child.Viewport | Should -BeGreaterThan 0
+        $child.ProbeAttempted | Should -BeFalse
+        $child.RequiredAfterResize | Should -BeTrue
+        $child.CompletedAfterResize | Should -BeTrue
+        $child.CellWidthAfterResize | Should -Be 10
+        $child.CellHeightAfterResize | Should -Be 20
+        @($child.Results).Count | Should -Be 4
+        foreach ($result in $child.Results) {
+            $result.PayloadIntact | Should -BeTrue -Because $result.Protocol
+            $result.Reserved | Should -BeTrue -Because $result.Protocol
+            $result.Restored | Should -BeTrue -Because $result.Protocol
+            $result.ModesUntouched | Should -BeTrue -Because $result.Protocol
+        }
+    }
+
     It 'Consumes replies delayed beyond the old 500 ms timeout without contaminating the next input line' {
         $result = Invoke-TerminalInputScenario -ReplyDelay 750
         $result.EditingQueries | Should -Be 0

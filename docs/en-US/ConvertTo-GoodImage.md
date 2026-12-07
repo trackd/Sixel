@@ -69,9 +69,15 @@ change. ConvertTo-Sixel -Protocol GoodImageProtocol gives the same default outpu
 the rest of the protocol.
 
 By default the image is resized locally to fit Width and Height, padded to whole cells and sent as one
-PNG (o=s,f=4,c,r,z=1,a=1). Rows are reserved first, so the image keeps the cursor's column and text
-continues below it at column 1, as with the other protocols. Name uploads and renders by name instead,
+PNG (o=s,f=4,c,r,z=1,a=1). Output contains only protocol content, without row reservation,
+cursor save/restore, or added newlines. Name uploads and renders by name instead,
 which also allows a crop. Render, Release, QueryLimits and Command produce the other operations.
+
+Default PowerShell 7 display uses an image format view to place ordinary display output when an interactive
+viewport is known and the image fits. The returned string stays unwrapped for assignment, string casts,
+pipeline consumers and Set-Content. Out-String and Out-File invoke formatting. Explicit UpdateCursor,
+AutoScroll, NoCursorMove and Header options bypass automatic display placement.
+Windows PowerShell 5.1 retains native string formatting to avoid splitting image escape sequences.
 
 The terminal must list code 90 in its DA1 reply; the first eligible execution probes for it, and Force
 skips the check. Contour supports the protocol with images: good_image_protocol: true in its
@@ -86,7 +92,7 @@ the same sequences.
 ConvertTo-GoodImage ./assets/cog.png -Width 20
 ```
 
-Writes the image 20 columns wide and leaves the cursor below it.
+Writes the image protocol content for a 20-column image. Use UpdateCursor to request terminal cursor movement.
 
 ### Example 2: Upload once and render several ways
 
@@ -214,7 +220,7 @@ Accept wildcard characters: False
 
 ### -Render
 
-Renders an image uploaded earlier under Name (o=r) at the cursor. Rows are reserved only when Height is given, since the cmdlet does not know the image size.
+Renders an image uploaded earlier under Name (o=r) at the cursor. Width and Height set protocol cell bounds; no rows are reserved around the sequence.
 
 ```yaml
 Type: SwitchParameter
@@ -342,7 +348,7 @@ Accept wildcard characters: False
 
 ### -Height
 
-Rows the image occupies (r). A placed image is never taller than the page, because Contour clamps r to the page height.
+Rows the image occupies (r). Conversion uses the requested bounds without clamping them to the current terminal viewport.
 
 ```yaml
 Type: Int32
@@ -470,7 +476,7 @@ Accept wildcard characters: False
 
 ### -UpdateCursor
 
-Asks the terminal to move the cursor below the image (u) instead of the cmdlet reserving rows. Contour keeps the image's column; the specification says column 1.
+Asks the terminal to move the cursor below the image (u). No cursor movement is requested by default. Contour keeps the image's column; the specification says column 1.
 
 ```yaml
 Type: SwitchParameter
@@ -502,7 +508,7 @@ Accept wildcard characters: False
 
 ### -NoCursorMove
 
-Returns the bare sequence without reserving rows or moving the cursor, so the cursor stays at the image's top-left cell.
+Suppresses the UpdateCursor request. Output is always unwrapped; this switch does not add cursor or placement sequences. Explicit Header entries can override protocol headers.
 
 ```yaml
 Type: SwitchParameter

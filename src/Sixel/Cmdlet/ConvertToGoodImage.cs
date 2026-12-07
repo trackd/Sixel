@@ -195,11 +195,15 @@ public sealed class ConvertGoodImageCmdlet : PSCmdlet {
                     WriteObject(GoodImageProtocol.Release(Name!));
                     return;
                 case "Render":
-                    WriteObject(GoodImage.Render(Options(Compatibility.GetCellSize())));
+                    var rendered = PSObject.AsPSObject(GoodImage.Render(Options(Compatibility.GetCellSize())));
+                    rendered.Properties.Add(new PSNoteProperty("Width", Width));
+                    rendered.Properties.Add(new PSNoteProperty("Height", Height));
+                    if (Height > 0 && UsesDefaultPlacement()) ImageFormatting.Mark(rendered);
+                    WriteObject(rendered);
                     return;
                 case "Path": source = File.OpenRead(SessionState.Path.GetUnresolvedProviderPathFromPSPath(Path)); break;
                 case "Stream": source = Stream; break;
-                case "Base64": source = new MemoryStream(Convert.FromBase64String(Compatibility.TrimBase64(Base64!))); break;
+                case "Base64": source = new MemoryStream(Compatibility.DecodeBase64(Base64!)); break;
                 case "Url":
                     using (var cancellation = new CancellationTokenSource(Timeout)) {
                         using HttpResponseMessage response = Client.GetAsync(Url, cancellation.Token).GetAwaiter().GetResult();
@@ -221,6 +225,8 @@ public sealed class ConvertGoodImageCmdlet : PSCmdlet {
             output.Properties.Add(new PSNoteProperty("PixelWidth", encoded.Pixels.Width));
             output.Properties.Add(new PSNoteProperty("PixelHeight", encoded.Pixels.Height));
             output.Properties.Add(new PSNoteProperty("Name", Name));
+            if (options.Action == GoodImageAction.Display && UsesDefaultPlacement())
+                ImageFormatting.Mark(output);
             WriteObject(output);
         }
         catch (Exception exception) {
@@ -230,6 +236,9 @@ public sealed class ConvertGoodImageCmdlet : PSCmdlet {
             if (ParameterSetName != "Stream") source?.Dispose();
         }
     }
+
+    private bool UsesDefaultPlacement() =>
+        !UpdateCursor.IsPresent && !AutoScroll.IsPresent && !NoCursorMove.IsPresent && Header.Length == 0;
 
     private GoodImageOptions Options(CellSize cell) => new() {
         Width = Width,
@@ -241,12 +250,11 @@ public sealed class ConvertGoodImageCmdlet : PSCmdlet {
         Passthrough = Passthrough.IsPresent,
         RequestStatus = RequestStatus.IsPresent,
         Headers = Header,
-        Place = !NoCursorMove.IsPresent,
         Render = new GoodImageRender {
             Alignment = Alignment,
             Resize = Resize,
             Layer = Layer,
-            UpdateCursor = UpdateCursor.IsPresent,
+            UpdateCursor = UpdateCursor.IsPresent && !NoCursorMove.IsPresent,
             AutoScroll = AutoScroll.IsPresent,
             Crop = Crop is { Length: 4 } c ? (c[0], c[1], c[2], c[3]) : null,
         },

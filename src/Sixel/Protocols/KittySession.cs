@@ -37,6 +37,7 @@ public sealed class KittySession : IDisposable {
         CheckDisposed();
         if (Timeout <= TimeSpan.Zero) throw new InvalidOperationException("Timeout must be positive.");
         Dictionary<char, string> values = KittyProtocol.Parse(control);
+        bool featureQuery = values.ContainsKey('e');
         char action = values.TryGetValue('a', out string? value) ? value[0] : 't';
         if (action is not ('t' or 'T' or 'q' or 'p'))
             throw new ArgumentException("Only upload, query, and placement actions acknowledge success. Use Send for other actions.", nameof(control));
@@ -49,7 +50,8 @@ public sealed class KittySession : IDisposable {
         if (!KittyResponse.TryParse(packet, out KittyResponse? response) || response is null)
             throw new IOException("No complete Kitty acknowledgement was returned; terminal state is unknown.");
         if ((id != 0 && response.ImageId != id) || (number != 0 && response.ImageNumber != number) ||
-            (placement != 0 && response.PlacementId != placement))
+            (!featureQuery && placement != 0 && response.PlacementId != placement) ||
+            (featureQuery && response.FeatureAction.HasValue && response.FeatureAction != values['e'][0]))
             throw new IOException("The transport returned an acknowledgement for another operation.");
         if (response.Success && action is 't' or 'T' && response.ImageId != 0)
             ownedImages.Add(response.ImageId);

@@ -34,6 +34,33 @@ $six | set-content .\tools\tests\\cog_sixel_w2.sixel -NoNewline
 #>
 
 Describe 'Sixel Module Tests' {
+    It 'Preserves data URI input across all image conversion cmdlets' {
+        $originalCell = [Sixel.Terminal.Compatibility]::GetCellSize()
+        try {
+            [Sixel.Terminal.Compatibility]::SetCellSize(10, 20)
+            $encoded = 'DATA:IMAGE/PNG;BASE64,' + [Convert]::ToBase64String([IO.File]::ReadAllBytes($cog))
+            foreach ($protocol in @('Sixel', 'KittyGraphicsProtocol', 'InlineImageProtocol', 'GoodImageProtocol', 'Blocks', 'Braille')) {
+                $expected = ConvertTo-Sixel -Path $cog -Protocol $protocol -Width 2 -MaxColors 16 -Force -ErrorAction Stop
+                $actual = ConvertTo-Sixel -InputObject $encoded -Protocol $protocol -Width 2 -MaxColors 16 -Force -ErrorAction Stop
+                [string]$actual | Should -Be ([string]$expected)
+                $actual.Width | Should -Be $expected.Width
+                $actual.Height | Should -Be $expected.Height
+            }
+            $kitty = ConvertTo-Kitty -Base64 $encoded -Format pNg -Width 2 -Force -ErrorAction Stop
+            [string]$kitty | Should -Be ([string](ConvertTo-Kitty -Path $cog -Format Png -Width 2 -Force -ErrorAction Stop))
+            $good = ConvertTo-GoodImage -Base64 $encoded -Width 2 -Force -ErrorAction Stop
+            [string]$good | Should -Be ([string](ConvertTo-GoodImage -Path $cog -Width 2 -Force -ErrorAction Stop))
+            $gifPath = Join-Path $imagePath 'excited.gif'
+            $gifUri = 'data:image/gif;base64,' + [Convert]::ToBase64String([IO.File]::ReadAllBytes($gifPath))
+            $expectedGif = ConvertTo-SixelGif -Path $gifPath -Width 1 -MaxColors 16 -LoopCount 1 -Force -ErrorAction Stop
+            $actualGif = ConvertTo-SixelGif -InputObject $gifUri -Width 1 -MaxColors 16 -LoopCount 1 -Force -ErrorAction Stop
+            ($actualGif.Sixel -join "`0") | Should -Be ($expectedGif.Sixel -join "`0")
+            $actualGif.Width | Should -Be $expectedGif.Width
+            $actualGif.Height | Should -Be $expectedGif.Height
+            ($actualGif.Delays -join ',') | Should -Be ($expectedGif.Delays -join ',')
+        }
+        finally { [Sixel.Terminal.Compatibility]::SetCellSize($originalCell.PixelWidth, $originalCell.PixelHeight) }
+    }
     It 'Should discover and complete commands without active terminal queries' {
         $compatibilityType = [Sixel.Terminal.Compatibility]
         $queryFactory = $compatibilityType.GetProperty('CreateQueryTransport', [System.Reflection.BindingFlags]'Static, NonPublic')
@@ -107,6 +134,35 @@ Describe 'Sixel Module Tests' {
         $true
     }
 }
+Describe 'Unwrapped conversion output' {
+    It 'Captures and saves only <Protocol> content' -ForEach @(
+        @{ Protocol = 'Sixel'; Packet = '\A\x1bP[^\x1b]*\x1b\\\z' }
+        @{ Protocol = 'KittyGraphicsProtocol'; Packet = '\A(?:\x1b_G[^\x1b]*\x1b\\)+\z' }
+        @{ Protocol = 'InlineImageProtocol'; Packet = '\A\x1b\]1337;[^\a]*\a\z' }
+        @{ Protocol = 'GoodImageProtocol'; Packet = '\A\x1bP!g[^\x1b]*\x1b\\\z' }
+    ) {
+        $converted = ConvertTo-Sixel -Path $cog -Width 2 -Protocol $Protocol -Force -ErrorAction Stop
+        [string]$converted | Should -Match $Packet
+        $converted.Width | Should -Be 2
+        $converted.Height | Should -BeGreaterThan 0
+        $destination = Join-Path $TestDrive "$Protocol.txt"
+        Set-Content -LiteralPath $destination -Value $converted -NoNewline -Encoding UTF8
+        Get-Content -LiteralPath $destination -Raw -Encoding UTF8 | Should -BeExactly ([string]$converted)
+    }
+
+    It 'Emits Good Image cursor and scroll controls only when requested' {
+        $converted = ConvertTo-GoodImage -Path $cog -Width 2 -Force -ErrorAction Stop
+        [string]$converted | Should -Match '\A\x1bP!go=s,.*;![^\x1b]*\x1b\\\z'
+        [string]$converted | Should -Not -Match ',[ul](?:,|;)'
+        $requested = ConvertTo-GoodImage -Path $cog -Width 2 -UpdateCursor -AutoScroll -Force -ErrorAction Stop
+        [string]$requested | Should -Match ',u,l;'
+        $stationary = ConvertTo-GoodImage -Path $cog -Width 2 -UpdateCursor -NoCursorMove -Force -ErrorAction Stop
+        [string]$stationary | Should -Not -Match ',u(?:,|;)'
+        $rendered = ConvertTo-GoodImage -Name cog -Render -Width 2 -Height 4 -Force -ErrorAction Stop
+        [string]$rendered | Should -BeExactly "$([char]27)P!go=r,n=cog,c=2,r=4,z=1,a=1$([char]27)\"
+    }
+}
+
 Describe 'Kitty preview' {
     It 'Converts an image without disposing the caller stream' {
         $imageStream = [System.IO.File]::OpenRead($cog)
@@ -203,16 +259,18 @@ Describe 'Kitty client integration' {
             $identityField.SetValue($null, $null)
             $sequence = ConvertTo-Kitty -Path $cog -Width 2 -Force -ErrorAction Stop
             $sequence | Should -Match 'f=100'
-            $sequence | Should -Match 'C=1'
-            $sequence.EndsWith("`r") | Should -BeTrue
+            $sequence | Should -Not -Match 'C=1'
+            $sequence.EndsWith("$([char]27)\") | Should -BeTrue
+            ConvertTo-Kitty -Path $cog -Width 2 -NoCursorMove -Force -ErrorAction Stop | Should -Match 'C=1'
             ConvertTo-Kitty -Path $cog -Width 2 -Format Rgba -Force -ErrorAction Stop | Should -Match "f=32,.*s=$($sequence.PixelWidth),v=$($sequence.PixelHeight)"
             ConvertTo-Kitty -Reference '/tmp/example.png' -Force -ErrorAction Stop | Should -Match 'f=100'
             ConvertTo-Kitty -Path $cog -Width 2 -Action Query -ImageId 31 -Force -ErrorAction Stop | Should -Match 'a=q,q=0'
             ConvertTo-Kitty -Path $cog -Width 2 -Action Query -ImageId 31 -Quiet 1 -Force -ErrorAction Stop | Should -Match 'a=q,q=1'
             $legacySequence = ConvertTo-Sixel -Path $cog -Width 2 -Protocol KittyGraphicsProtocol -Force -ErrorAction Stop
             $legacySequence | Should -Match 'f=100'
-            $legacySequence | Should -Match 'C=1'
-            ([string]$legacySequence).EndsWith("`r") | Should -BeTrue
+            $legacySequence | Should -Not -Match 'C=1'
+            ([string]$legacySequence).StartsWith("$([char]27)_G") | Should -BeTrue
+            ([string]$legacySequence).EndsWith("$([char]27)\") | Should -BeTrue
         }
         finally {
             $terminalField.SetValue($null, $savedTerminal)
@@ -309,12 +367,13 @@ Describe 'Sixel Module ConvertTo-GoodImage Tests' {
         $st = "$esc\"
     }
 
-    It 'Fits locally and frames the oneshot like ConvertTo-Sixel' {
+    It 'Fits locally and returns an unwrapped oneshot like ConvertTo-Sixel' {
         $test = ConvertTo-GoodImage -Path $cog -Width 4 -CellWidth 10 -CellHeight 20 -Force -ErrorAction Stop
         $test.Width | Should -Be 4
         $test.PixelWidth | Should -Be 40
         $test.PixelHeight | Should -Be ($test.Height * 20)
-        [string]$test | Should -Match ("^($esc" + 'D)+' + [regex]::Escape("$esc[$($test.Height)A$($esc)7$($esc)P!go=s,f=4,c=4,r=$($test.Height),z=1,a=1;!"))
+        [string]$test | Should -Match ('\A' + [regex]::Escape("$($esc)P!go=s,f=4,c=4,r=$($test.Height),z=1,a=1;!"))
+        ([string]$test).EndsWith($st) | Should -BeTrue
     }
 
     It 'Uploads by name and renders with the requested policies' {
@@ -347,7 +406,7 @@ Describe 'Sixel Module ConvertTo-GoodImage Tests' {
     It 'Renders, releases, queries and sends raw commands' {
         ConvertTo-GoodImage -Name cog -Render -Width 8 -Height 4 -NoCursorMove -Force | Should -BeExactly "$($esc)P!go=r,n=cog,c=8,r=4,z=1,a=1$st"
         [string](ConvertTo-GoodImage -Name cog -Render -Width 8 -Height 4 -Force) |
-            Should -BeExactly (("$($esc)D" * 4) + "$esc[4A$($esc)7$($esc)P!go=r,n=cog,c=8,r=4,z=1,a=1$st$($esc)8$esc[4B`r")
+            Should -BeExactly "$($esc)P!go=r,n=cog,c=8,r=4,z=1,a=1$st"
         ConvertTo-GoodImage -Name cog -Release -Force | Should -BeExactly "$($esc)P!go=d,n=cog$st"
         ConvertTo-GoodImage -QueryLimits | Should -BeExactly "$($esc)P!go=q$st"
         ConvertTo-GoodImage -Command 'o=s', 'f=4', 'c=2' -Payload ([byte[]](1, 2, 3)) -Force | Should -BeExactly "$($esc)P!go=s,f=4,c=2;!AQID$st"

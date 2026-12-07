@@ -64,12 +64,14 @@ public sealed class ConvertSixelCmdlet : PSCmdlet {
         HelpMessage = "Width of the image in character cells, the height will be scaled to maintain aspect ratio."
     )]
     [ValidateTerminalWidth()]
+    [ValidateRange(0, int.MaxValue)]
     public int Width { get; set; }
 
     [Parameter(
         HelpMessage = "Height of the image in character cells, the width will be scaled to maintain aspect ratio."
     )]
     [ValidateTerminalHeight()]
+    [ValidateRange(0, int.MaxValue)]
     public int Height { get; set; }
 
     [Parameter(
@@ -96,8 +98,7 @@ public sealed class ConvertSixelCmdlet : PSCmdlet {
                 case "InputObject": {
                         if (InputObject?.Length > 512) {
                             // assume it's a base64 encoded image
-                            InputObject = Compatibility.TrimBase64(InputObject);
-                            imageStream = new MemoryStream(Convert.FromBase64String(InputObject));
+                            imageStream = new MemoryStream(Compatibility.DecodeBase64(InputObject));
                         }
                         else {
                             /// assume it's a path to a file
@@ -147,6 +148,7 @@ public sealed class ConvertSixelCmdlet : PSCmdlet {
             var wrappedImage = PSObject.AsPSObject(image);
             wrappedImage.Properties.Add(new PSNoteProperty("Width", size.Width));
             wrappedImage.Properties.Add(new PSNoteProperty("Height", size.Height));
+            ImageFormatting.Mark(wrappedImage);
             WriteObject(wrappedImage);
         }
         catch (Exception ex) {

@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.IO.Compression;
-using System.Text;
+#if !NET472
+using System.Buffers;
+#endif
 
 // These APIs must also compile against .NET Framework 4.7.2.
 #pragma warning disable CA1510, CA1864, CA2249
@@ -24,16 +26,24 @@ public static class KittyProtocol {
 
     /// <summary>Writes complete packets without building a second full base64/output string. Does not close the writer.</summary>
     public static void WriteTo(TextWriter writer, IEnumerable<string> control, byte[]? payload = null, bool tmux = false, int chunkSize = 4096) {
+        WriteRange(writer, control, new ArraySegment<byte>(payload ?? []), tmux, chunkSize);
+    }
+
+    // The encoder owns this managed range for the duration of this synchronous write.
+    // Its Count can be smaller than the underlying PNG stream buffer's capacity.
+    internal static void WriteRange(TextWriter writer, IEnumerable<string> control, ArraySegment<byte> payload, bool tmux = false, int chunkSize = 4096) {
         if (writer is null) throw new ArgumentNullException(nameof(writer));
         if (chunkSize < 4 || chunkSize > 4096 || chunkSize % 4 != 0)
             throw new ArgumentOutOfRangeException(nameof(chunkSize), "Chunk size must be a multiple of four between 4 and 4096.");
         if (control is null) throw new ArgumentNullException(nameof(control));
         List<string> entries = control.ToList();
         if (IsFeatureQuery(entries)) {
-            WriteFeatureQuery(writer, entries, payload, tmux);
+            if (payload.Count != 0)
+                throw new ArgumentException("A feature query (a=q with e) carries no payload.", nameof(payload));
+            WriteFeatureQuery(writer, entries, null, tmux);
             return;
         }
-        Dictionary<char, string> values = Parse(entries);
+        Dictionary<char, string> values = ParseEntries(entries);
         char action = values.TryGetValue('a', out string? a) ? a[0] : 't';
         bool transmission = "tTqf".IndexOf(action) >= 0;
         bool direct = !values.TryGetValue('t', out string? medium) || medium == "d";
@@ -49,11 +59,15 @@ public static class KittyProtocol {
         };
         if (values.Keys.Any(key => allowed.IndexOf(key) < 0))
             throw new ArgumentException("A control is not valid for this action.", nameof(control));
-        if (transmission != (payload is { Length: > 0 }))
+        if (action == 'f' && values.TryGetValue('f', out string? frameFormat) && frameFormat is "8" or "16")
+            throw new ArgumentException("Indexed formats do not support animation frames.", nameof(control));
+        if (transmission != (payload.Count > 0))
             throw new ArgumentException("Transmission commands require a payload; control commands cannot carry one.", nameof(payload));
         if (values.ContainsKey('i') && values.ContainsKey('I'))
             throw new ArgumentException("Specify either i (image ID) or I (image number), not both.", nameof(control));
-        if ("pfacq".IndexOf(action) >= 0 && !HasNonzero(values, 'i') && !HasNonzero(values, 'I'))
+        if (action == 'q' && !HasNonzero(values, 'i'))
+            throw new ArgumentException("Queries require a nonzero image ID (i).", nameof(control));
+        if ("pfac".IndexOf(action) >= 0 && !HasNonzero(values, 'i') && !HasNonzero(values, 'I'))
             throw new ArgumentException("This action requires a nonzero image ID or image number.", nameof(control));
         if (HasNonzero(values, 'U') && HasNonzero(values, 'P'))
             throw new ArgumentException("Virtual placements cannot be relative placements.", nameof(control));
@@ -66,8 +80,8 @@ public static class KittyProtocol {
             throw new ArgumentException("Frame blending X must be 0 or 1.", nameof(control));
         if (transmission && direct && (!values.TryGetValue('f', out string? pixelFormat) || pixelFormat != "100")) {
             ulong expected = (ulong)uint.Parse(values['s'], CultureInfo.InvariantCulture) * uint.Parse(values['v'], CultureInfo.InvariantCulture);
-            int channels = pixelFormat == "24" ? 3 : 4;
-            if (expected > (ulong)(int.MaxValue / channels) || payload!.Length != (long)expected * channels)
+            int channels = pixelFormat switch { "8" => 1, "16" => 2, "24" => 3, _ => 4 };
+            if (expected > (ulong)(int.MaxValue / channels) || payload.Count != (long)expected * channels)
                 throw new ArgumentException("Raw payload length does not match s, v, and f.", nameof(payload));
         }
         if (transmission && !direct && values.TryGetValue('f', out string? referenceFormat) && referenceFormat == "100" &&
@@ -76,36 +90,65 @@ public static class KittyProtocol {
         if (!values.ContainsKey('q'))
             values.Add('q', action == 'q' ? "0" : "2");
 
-        byte[] data = payload ?? [];
+        byte[] data = payload.Array ?? [];
+        int dataOffset = payload.Offset, dataLength = payload.Count;
         if (transmission && direct && values.TryGetValue('o', out string? compression) && compression == "z") {
             if (values.TryGetValue('f', out string? compressedFormat) && compressedFormat == "100")
-                values['S'] = data.Length.ToString(CultureInfo.InvariantCulture);
-            data = Compress(data);
+                values['S'] = dataLength.ToString(CultureInfo.InvariantCulture);
+            ArraySegment<byte> compressed = CompressBuffer(data, dataOffset, dataLength);
+            data = compressed.Array!;
+            dataOffset = compressed.Offset;
+            dataLength = compressed.Count;
         }
-        if (!direct && data.Length > 3072)
+        if (!direct && dataLength > 3072)
             throw new ArgumentException("Encoded transfer names cannot exceed 4096 bytes.", nameof(payload));
         string header = string.Join(",", values.Select(pair => pair.Key + "=" + pair.Value));
-        int position = 0;
-        do {
-            int count = Math.Min(direct ? chunkSize / 4 * 3 : data.Length, data.Length - position);
-            bool more = position + count < data.Length;
-            string chunkHeader = position == 0 ? header :
-                (action == 'f' ? "a=f," : string.Empty) + "q=" + values['q'];
-            if (transmission && direct)
-                chunkHeader += more ? ",m=1" : ",m=0";
-            var packetBuilder = new StringBuilder(Escape + "_G" + chunkHeader);
-            if (transmission) packetBuilder.Append(';').Append(Convert.ToBase64String(data, position, count));
-            string packet = packetBuilder.Append('\u001b').Append('\\').ToString();
-            writer.Write(tmux ? Escape + "Ptmux;" + packet.Replace(Escape, Escape + Escape) + Escape + "\\" : packet);
-            position += count;
-        } while (position < data.Length);
+        string continuation = (action == 'f' ? "a=f," : string.Empty) + "q=" + values['q'];
+        int bytesPerChunk = direct ? chunkSize / 4 * 3 : dataLength;
+        int bufferLength = (Math.Min(bytesPerChunk, dataLength) + 2) / 3 * 4;
+        // One reusable buffer per command, rather than base64 and packet strings per chunk.
+        // Validated controls and base64 cannot contain ESC: only the framing needs tmux escaping.
+#if NET472
+        char[] buffer = bufferLength == 0 ? [] : new char[bufferLength];
+#else
+        char[] buffer = bufferLength == 0 ? [] : ArrayPool<char>.Shared.Rent(bufferLength);
+#endif
+        try {
+            int position = 0;
+            do {
+                int count = Math.Min(bytesPerChunk, dataLength - position);
+                bool more = position + count < dataLength;
+                writer.Write(tmux ? "\u001bPtmux;\u001b\u001b_G" : "\u001b_G");
+                writer.Write(position == 0 ? header : continuation);
+                if (transmission && direct) writer.Write(more ? ",m=1" : ",m=0");
+                if (transmission) {
+                    int written = Convert.ToBase64CharArray(data, dataOffset + position, count, buffer, 0);
+                    writer.Write(';');
+                    writer.Write(buffer, 0, written);
+                }
+                writer.Write(tmux ? "\u001b\u001b\\\u001b\\" : "\u001b\\");
+                position += count;
+            } while (position < dataLength);
+        }
+        finally {
+#if !NET472
+            if (bufferLength != 0) ArrayPool<char>.Shared.Return(buffer);
+#endif
+        }
     }
 
-    // Contour extension: a=q,e=<action> lists another action's keys (with placeholder
+    // Feature query: a=q,e=<action> lists another action's keys (with placeholder
     // values) and the terminal echoes back the ones it supports. Only syntax is checked.
     private static void WriteFeatureQuery(TextWriter writer, List<string> control, byte[]? payload, bool tmux) {
         if (payload is { Length: > 0 })
             throw new ArgumentException("A feature query (a=q with e) carries no payload.", nameof(payload));
+        Dictionary<char, string> values = ParseFeatureQuery(control);
+        string header = string.Join(",", control) + (values.ContainsKey('q') ? string.Empty : ",q=0");
+        string packet = Escape + "_G" + header + Escape + "\\";
+        writer.Write(tmux ? Escape + "Ptmux;" + packet.Replace(Escape, Escape + Escape) + Escape + "\\" : packet);
+    }
+
+    private static Dictionary<char, string> ParseFeatureQuery(List<string> control) {
         var keys = new HashSet<char>();
         foreach (string entry in control) {
             if (entry is null || entry.Length < 3 || entry[1] != '=' || !IsAsciiLetter(entry[0]) || !keys.Add(entry[0]) ||
@@ -116,11 +159,12 @@ public static class KittyProtocol {
         if (feature.Length != 1 || "tTqpdfac".IndexOf(feature[0]) < 0)
             throw new ArgumentException("e must name one action: t, T, q, p, d, f, a or c.", nameof(control));
         Dictionary<char, string> ids = control.Where(entry => entry[0] is 'i' or 'I').ToDictionary(entry => entry[0], entry => entry.Substring(2));
-        if (!HasNonzero(ids, 'i') && !HasNonzero(ids, 'I'))
-            throw new ArgumentException("This action requires a nonzero image ID or image number.", nameof(control));
-        string header = string.Join(",", control) + (keys.Contains('q') ? string.Empty : ",q=0");
-        string packet = Escape + "_G" + header + Escape + "\\";
-        writer.Write(tmux ? Escape + "Ptmux;" + packet.Replace(Escape, Escape + Escape) + Escape + "\\" : packet);
+        if (!HasNonzero(ids, 'i') || ids.ContainsKey('I'))
+            throw new ArgumentException("Feature queries require a nonzero image ID (i), without I.", nameof(control));
+        var values = control.ToDictionary(entry => entry[0], entry => entry.Substring(2));
+        if (values.TryGetValue('q', out string? quiet) && quiet is not ("0" or "1" or "2"))
+            throw new ArgumentException("q must be 0, 1 or 2.", nameof(control));
+        return values;
     }
 
     internal static bool IsFeatureQuery(IEnumerable<string> control) =>
@@ -131,6 +175,12 @@ public static class KittyProtocol {
     internal static Dictionary<char, string> Parse(IEnumerable<string> control) {
         if (control is null)
             throw new ArgumentNullException(nameof(control));
+        List<string> entries = control.ToList();
+        if (IsFeatureQuery(entries)) return ParseFeatureQuery(entries);
+        return ParseEntries(entries);
+    }
+
+    private static Dictionary<char, string> ParseEntries(List<string> control) {
         var values = new Dictionary<char, string>();
         foreach (string entry in control) {
             if (entry is null || entry.Length < 3 || entry[1] != '=')
@@ -142,7 +192,7 @@ public static class KittyProtocol {
                 't' => value.Length == 1 && "dfts".Contains(value),
                 'o' => value == "z",
                 'd' => value.Length == 1 && "aAcCnNiIpPqQrRxXyYzZfF".Contains(value),
-                'f' => value is "24" or "32" or "100",
+                'f' => value is "8" or "16" or "24" or "32" or "100",
                 'q' => value is "0" or "1" or "2",
                 'C' or 'U' => value is "0" or "1",
                 'z' or 'H' or 'V' => int.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out _),
@@ -159,16 +209,19 @@ public static class KittyProtocol {
     private static bool HasNonzero(Dictionary<char, string> values, char key) =>
         values.TryGetValue(key, out string? value) && uint.TryParse(value, out uint number) && number != 0;
 
-    internal static byte[] Compress(byte[] data) {
+    internal static byte[] Compress(byte[] data) => CompressBuffer(data, 0, data.Length).ToArray();
+
+    private static ArraySegment<byte> CompressBuffer(byte[] data, int offset, int count) {
         using var output = new MemoryStream();
 #if NET472
         // RFC 1950 envelope around the RFC 1951 stream emitted by DeflateStream.
         output.WriteByte(0x78);
         output.WriteByte(0x9c);
         using (var compressor = new DeflateStream(output, CompressionLevel.Optimal, leaveOpen: true))
-            compressor.Write(data, 0, data.Length);
+            compressor.Write(data, offset, count);
         uint first = 1, second = 0;
-        foreach (byte value in data) {
+        for (int index = offset; index < offset + count; index++) {
+            byte value = data[index];
             first = (first + value) % 65521;
             second = (second + first) % 65521;
         }
@@ -177,8 +230,8 @@ public static class KittyProtocol {
             output.WriteByte((byte)(checksum >> shift));
 #else
         using (var compressor = new ZLibStream(output, CompressionLevel.Optimal, leaveOpen: true))
-            compressor.Write(data, 0, data.Length);
+            compressor.Write(data, offset, count);
 #endif
-        return output.ToArray();
+        return new ArraySegment<byte>(output.GetBuffer(), 0, checked((int)output.Length));
     }
 }

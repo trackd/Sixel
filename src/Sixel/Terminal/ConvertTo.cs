@@ -56,7 +56,7 @@ public static class ConvertTo {
                 image.Resize(layout.Pixels.Width, layout.Pixels.Height, maxColors);
                 ImageSize finalSize = layout.Cells;
                 string data = image.SixelFrame(0);
-                return (finalSize, ImagePlacement.Wrap(ImagePlacement.SixelModes + data, finalSize.Height));
+                return (finalSize, data);
 
             case ImageProtocol.KittyGraphicsProtocol:
                 if (!autoProtocol.Contains(ImageProtocol.KittyGraphicsProtocol) && !Compatibility.TerminalSupportsKitty() && !Force) {
@@ -66,7 +66,7 @@ public static class ConvertTo {
                 ImageSize kittySize = constrainedSize;
                 image.Resize(layout.Pixels.Width, layout.Pixels.Height, 0);
                 image.Pad(kittySize, cell);
-                return (kittySize, ImagePlacement.Wrap(KittyGraphics.Encode(image, kittySize), kittySize.Height));
+                return (kittySize, KittyGraphics.Encode(image, kittySize));
 
             case ImageProtocol.GoodImageProtocol:
                 // Preview: only when asked for, and only after DA1 announced it (or -Force).
@@ -83,10 +83,7 @@ public static class ConvertTo {
                 }
                 image.Resize(layout.Pixels.Width, layout.Pixels.Height, 0);
                 image.Pad(layout.Cells, cell);
-                using (var encoded = new MemoryStream(image.InlineBytes())) {
-                    string inline = InlineImage.ImageToInline(encoded, layout.Cells.Width, layout.Cells.Height);
-                    return (layout.Cells, ImagePlacement.Wrap(inline, layout.Cells.Height));
-                }
+                return (layout.Cells, image.InlineText(layout.Cells));
 
             case ImageProtocol.Blocks:
                 return image.Text(constrainedSize, braille: false);
