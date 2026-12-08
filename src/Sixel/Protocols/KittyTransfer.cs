@@ -36,12 +36,15 @@ public sealed class KittyTransfer : IDisposable {
         string path = Path.Combine(Path.GetTempPath(), "tty-graphics-protocol-" + Guid.NewGuid().ToString("N"));
         bool created = false;
         try {
+#if NET472
             using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read)) {
-                created = true;
-#if !NET472
+#else
+            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.Read };
                 if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-                    File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            using (var stream = new FileStream(path, options)) {
 #endif
+                created = true;
                 stream.Write(payload, 0, payload.Length);
             }
             return new KittyTransfer(path, 't', payload.Length, uncompressedLength, compress);
@@ -74,11 +77,14 @@ public sealed class KittyTransfer : IDisposable {
         // Darwin limits POSIX shm names to 31 bytes, including the leading slash.
         name = mac ? "/sixel-" + Convert.ToBase64String(id.ToByteArray()).Replace('/', '_') : "/" + name;
         // O_RDWR | O_CREAT | O_EXCL, mode 0600. Never open an existing object.
-        int descriptor = mac ? Native.MacOpen(name, 0xA02, 0x180) : Native.LinuxOpen(name, 0xC2, 0x180);
+        int descriptor = mac ? Native.OpenMac(name) : Native.LinuxOpen(name, 0xC2, 0x180);
         if (descriptor < 0) throw new Win32Exception(Marshal.GetLastWin32Error());
         try {
             using var handle = new SafeFileHandle((IntPtr)descriptor, ownsHandle: true);
-            if (mac) WriteMacSharedMemory(handle, payload);
+            if (mac) {
+                if (Native.MacChmod(handle, 0x180) != 0) throw new Win32Exception(Marshal.GetLastWin32Error());
+                WriteMacSharedMemory(handle, payload);
+            }
             else {
                 using var stream = new FileStream(handle, FileAccess.ReadWrite);
                 stream.SetLength(payload.Length);
@@ -134,12 +140,35 @@ public sealed class KittyTransfer : IDisposable {
     private static class Native {
         // LibraryImport is unavailable in the net472 target. Names are generated ASCII.
 #pragma warning disable SYSLIB1054, CA2101
+        internal static int LinuxOpen(string name, int flags, uint mode) {
+            try { return LibcOpen(name, flags, mode); }
+            catch (DllNotFoundException) { return RtOpen(name, flags, mode); }
+            catch (EntryPointNotFoundException) { return RtOpen(name, flags, mode); }
+        }
+        internal static int LinuxUnlink(string name) {
+            try { return LibcUnlink(name); }
+            catch (DllNotFoundException) { return RtUnlink(name); }
+            catch (EntryPointNotFoundException) { return RtUnlink(name); }
+        }
+        internal static int OpenMac(string name) => RuntimeInformation.ProcessArchitecture == Architecture.Arm64
+            ? MacOpenArm64(name, 0xA02, 0, 0, 0, 0, 0, 0, 0x180)
+            : MacOpen(name, 0xA02, 0x180);
+        [DllImport("libc", EntryPoint = "shm_open", SetLastError = true)]
+        private static extern int LibcOpen(string name, int flags, uint mode);
+        [DllImport("libc", EntryPoint = "shm_unlink", SetLastError = true)]
+        private static extern int LibcUnlink(string name);
         [DllImport("librt.so.1", EntryPoint = "shm_open", SetLastError = true)]
-        internal static extern int LinuxOpen(string name, int flags, uint mode);
+        private static extern int RtOpen(string name, int flags, uint mode);
         [DllImport("librt.so.1", EntryPoint = "shm_unlink", SetLastError = true)]
-        internal static extern int LinuxUnlink(string name);
+        private static extern int RtUnlink(string name);
         [DllImport("/usr/lib/libSystem.B.dylib", EntryPoint = "shm_open", SetLastError = true)]
         internal static extern int MacOpen(string name, int flags, uint mode);
+        // Darwin arm64 places variadic arguments on the stack, after x0..x7.
+        // Six unused register slots put the promoted mode argument in its ABI stack slot.
+        [DllImport("/usr/lib/libSystem.B.dylib", EntryPoint = "shm_open", SetLastError = true)]
+        private static extern int MacOpenArm64(string name, int flags, nint x2, nint x3, nint x4, nint x5, nint x6, nint x7, uint mode);
+        [DllImport("/usr/lib/libSystem.B.dylib", EntryPoint = "fchmod", SetLastError = true)]
+        internal static extern int MacChmod(SafeFileHandle descriptor, ushort mode);
         [DllImport("/usr/lib/libSystem.B.dylib", EntryPoint = "shm_unlink", SetLastError = true)]
         internal static extern int MacUnlink(string name);
         [DllImport("/usr/lib/libSystem.B.dylib", EntryPoint = "ftruncate", SetLastError = true)]

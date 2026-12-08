@@ -1,5 +1,53 @@
 # Encoding performance check — 2026-12-07
 
+## Verification of the external review against PR 82
+
+The external review was source-only and based on main at `c80e907` (PR 81), before the
+.NET 10 changes. Account-memory notices, cloning progress and source-line counts describe that
+other session and cannot establish the state of this repository or the user's account here.
+
+| Claim | Verification and disposition |
+|---|---|
+| Darwin arm64 `shm_open` mode argument | Confirmed ABI mismatch: Darwin declares the mode variadically and Apple arm64 passes variadic arguments on the stack. Supply the promoted mode in the stack slot on arm64; retain the ordinary x64 call. Also check `fchmod` before writing. A chmod-only fix would not repair the creation-time ABI. |
+| macOS tests only check the encoded name | Confirmed. The test now independently opens the object, checks 0600 permissions and reads all payload bytes. This branch requires macOS execution. |
+| Cell metrics lost after resize/failed refresh | Confirmed. Keep last known metrics, record attempted window snapshots even on timeout, and permit a fresh attempt at the next resize without repeated queries at the same size. Explicitly supplied metrics survive resizing and metric-less replies. |
+| Tall named Good Image upload + render | Confirmed. Apply native cursor/scroll flags to the final render packet, preserving the upload packet and protocol-only redirected output. |
+| Conversion's Ctrl+C handler leaks when EndProcessing is skipped | Confirmed lifecycle gap. Implement idempotent IDisposable cleanup; a collection test proves the event no longer roots a disposed conversion. |
+| GIF playback lacks StopProcessing cancellation | Confirmed. Own cancellation for the active playback, handle races with disposal, and stop later records. |
+| Cmdlets catch PipelineStoppedException | Confirmed. Exclude it from their general error handlers; the original pipeline stop propagates. |
+| Zero-delay APNG/WebP frames become hidden Kitty frames | Confirmed negative-gap encoding. Map non-positive source delay to 100 ms. Preserve positive APNG/WebP delays rather than applying GIF's special 0–10 ms browser rule to other formats. |
+| Empty infinitely looping GIF spins | Confirmed. Reject a zero-frame GIF before any terminal output, for both finite and infinite loops. |
+| Temporary file permission window | Confirmed on Unix. Set UnixCreateMode when opening, rather than chmod after creation. Retain the Windows/net472 path. |
+| librt-only imports exclude musl | Confirmed portability issue. Try libc first, retaining librt fallback for older glibc. |
+| Input-mode restore IOException discards a successful reply | Confirmed. Keep the completed reply outside the cleanup scope while still returning no partial data on read failure/timeout. |
+| VS Code README/code version mismatch | Confirmed. Align README and module description to the detector's 1.102 threshold. |
+| Sixel six-row-band/per-colour encoding | Valid larger compression proposal, not a correctness fix. Deferred: it changes the encoder strategy and needs decoded-output comparisons and workload measurements. Existing row encoding is valid. |
+| Omit trailing transparent Sixel runs | Wire-level no-op, but currently needed by HasTransparentPixels for GIF erasure. Deferred rather than silently breaking frame clearing; first decouple transparency metadata from encoded '?' characters. |
+| RGB at different alpha consumes duplicate Sixel palette entries | Confirmed for nonzero alpha. Use an RGB key because Sixel treats these pixels as opaque; retain alpha-zero transparency. |
+| net472 Adler checksum does modulo per byte | Confirmed. Reduce modulo once per bounded 5552-byte block, tested against independent zlib trailers and a known checksum. |
+| Palette comparer allocated at each tree node | Confirmed. Reuse three axis comparers per dither instance; each reads the current palette after ChangePalette. No numeric speedup claimed. |
+| GoodImage.ReadAll copies twice | Already fixed earlier in this PR by retaining buffer ranges and the exact MemoryStream fast path. |
+| Presize placeholder and placement builders | Applied with checked sizes, including variable UTF-16 combining-mark lengths. Existing exact packet/cursor tests protect output. |
+| Blocks alpha-resize edges; Resizer already uses true | First part confirmed with transparent-colour pixels and fixed in Blocks. The comparison is incorrect: current Resizer also explicitly uses false. No blanket change to unrelated resize paths. |
+| KittyImage raw-format if always true | Confirmed after the PNG early return. Remove the redundant branch. |
+| ImageProtocolHelper unused and priority disagrees | Confirmed. Retain the public API, align it to Sixel > Kitty > Inline > Blocks and use it in automatic conversion. Good Image remains opt-in. |
+| Compatibility cache has unsynchronized reads/writes | Confirmed. Lock public cache getters/setters and use a coherent runtime-capability snapshot in TerminalChecker. |
+
+Native references: [Darwin shm_open declaration](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/mman.h),
+[Apple arm64 calling convention](https://developer.apple.com/documentation/xcode/writing-arm64-code-for-apple-platforms),
+and [Kitty animation gaps](https://sw.kovidgoyal.net/kitty/graphics-protocol/#animation).
+The exact claims about random permissions and their frequency were not reproduced on Windows;
+native payload/permission tests are the verification requirement for macOS CI.
+
+Local validation of this review pass: the Windows Release build passed 2,411 protocol tests
+and 102 Pester tests (two optional consumer checks skipped). The protocol suite also passed
+all 2,411 tests in an Ubuntu .NET 10 SDK container. Windows PowerShell 5.1 passed 75 tests
+with two optional skips (build and terminal-input tests excluded). An Alpine/musl smoke check
+loaded the shared native-transfer code from the net472 assembly into its .NET 8 PowerShell host:
+raw and compressed 12,000-byte objects had exact payloads, 0600 permissions and successful
+unlink; zlib decompression also validated the net472 Adler trailer. This is native-path
+coverage, not a claim that the .NET 10 module supports PowerShell 7.4/Alpine.
+
 ## .NET 10 buffer and download follow-up — 2026-12-08
 
 Good Image Protocol now carries encoded inputs as buffer ranges. Exact, exposed `MemoryStream`

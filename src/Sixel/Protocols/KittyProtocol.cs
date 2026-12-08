@@ -219,13 +219,7 @@ public static class KittyProtocol {
         output.WriteByte(0x9c);
         using (var compressor = new DeflateStream(output, CompressionLevel.Optimal, leaveOpen: true))
             compressor.Write(data, offset, count);
-        uint first = 1, second = 0;
-        for (int index = offset; index < offset + count; index++) {
-            byte value = data[index];
-            first = (first + value) % 65521;
-            second = (second + first) % 65521;
-        }
-        uint checksum = (second << 16) | first;
+        uint checksum = Adler32(data, offset, count);
         for (int shift = 24; shift >= 0; shift -= 8)
             output.WriteByte((byte)(checksum >> shift));
 #else
@@ -233,5 +227,21 @@ public static class KittyProtocol {
             compressor.Write(data, offset, count);
 #endif
         return new ArraySegment<byte>(output.GetBuffer(), 0, checked((int)output.Length));
+    }
+
+    internal static uint Adler32(byte[] data, int offset, int count) {
+        uint first = 1, second = 0;
+        int end = checked(offset + count);
+        while (offset < end) {
+            // zlib's NMAX bounds the sum before either 32-bit accumulator can overflow.
+            int blockEnd = offset + Math.Min(5552, end - offset);
+            while (offset < blockEnd) {
+                first += data[offset++];
+                second += first;
+            }
+            first %= 65521;
+            second %= 65521;
+        }
+        return (second << 16) | first;
     }
 }

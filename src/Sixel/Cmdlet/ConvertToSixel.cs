@@ -151,7 +151,7 @@ public sealed class ConvertSixelCmdlet : PSCmdlet {
             ImageFormatting.Mark(wrappedImage);
             WriteObject(wrappedImage);
         }
-        catch (Exception ex) {
+        catch (Exception ex) when (ex is not PipelineStoppedException) {
             WriteError(new ErrorRecord(ex, "ConvertSixelCmdlet", ErrorCategory.NotSpecified, MyInvocation.BoundParameters));
         }
         finally {

@@ -7,6 +7,17 @@ public sealed class ImageFormattingTests {
     [Theory]
     [InlineData(24)]
     [InlineData(25)]
+    public void OversizedNamedDisplayAddsScrollingOnlyToTheFinalRender(int rows) {
+        const string upload = "\u001bP!go=u,n=preview,f=4;!AQID\u001b\\";
+        string render = "\u001bP!go=r,n=preview,c=8,r=" + rows + "\u001b\\";
+        string expected = upload + "\u001bP!go=r,u,l,n=preview,c=8,r=" + rows + "\u001b\\";
+        Assert.Equal(expected, ImageFormatting.Place(upload + render, rows, 24));
+        Assert.Equal(upload, ImageFormatting.Place(upload, rows, 24));
+        Assert.Equal(upload + render, ImageFormatting.Place(upload + render, rows, 0));
+    }
+    [Theory]
+    [InlineData(24)]
+    [InlineData(25)]
     public void OversizedGoodImageDisplayEnablesNativeScrollingForInlineAndNamedRenders(int rows) {
         string inline = "\u001bP!go=s,f=4,c=8,r=" + rows + ";UE5H\u001b\\";
         string named = "\u001bP!go=r,n=preview,c=8,r=" + rows + "\u001b\\";

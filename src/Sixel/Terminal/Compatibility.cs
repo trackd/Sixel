@@ -12,13 +12,17 @@ namespace Sixel.Terminal;
 public static partial class Compatibility {
     private static readonly object s_controlSequenceLock = new();
     internal static Func<IQueryTransport> CreateQueryTransport { get; set; } = () => new ConsoleQueryTransport();
+    internal static Func<(int Width, int Height)?> ReadWindowSize { get; set; } = ReadConsoleWindowSize;
     internal static bool _runtimeProbeAttempted;
     internal static bool _runtimeProbeCompleted;
     internal static string? _terminalIdentity;
 
     /// <summary>Whether a runtime probe has been attempted. Skipped/redirected calls do not count.</summary>
-    public static bool RuntimeProbeAttempted => _runtimeProbeAttempted;
-    internal static bool RequiresRuntimeProbe => !_runtimeProbeAttempted || (_runtimeProbeCompleted && HasWindowSizeChanged());
+    public static bool RuntimeProbeAttempted { get { lock (s_controlSequenceLock) { return _runtimeProbeAttempted; } } }
+    internal static bool RequiresRuntimeProbe { get { lock (s_controlSequenceLock) { return !_runtimeProbeAttempted || HasWindowSizeChanged(); } } }
+    internal static (bool? Kitty, bool? Sixel) GetRuntimeCapabilities() {
+        lock (s_controlSequenceLock) { return (_terminalSupportsKitty, _terminalSupportsSixel); }
+    }
 
 
 
@@ -88,7 +92,8 @@ public static partial class Compatibility {
         catch (IOException) { return; }
         _runtimeProbeAttempted = true;
         _runtimeProbeCompleted = false;
-        bool staleMetrics = HasWindowSizeChanged();
+        // Record this attempt even on timeout, so a failed refresh does not repeat on every command.
+        UpdateWindowSizeSnapshot();
         string response = TerminalQuery.Read(TerminalQuery.RuntimeProbe, transport);
         // A timeout is not a negative capability result. Preserve prior evidence.
         if (response.Length == 0) return;
@@ -130,40 +135,45 @@ public static partial class Compatibility {
         if (measured is not null) {
             _cellSize = measured;
         }
-        else if (staleMetrics) _cellSize = null;
         UpdateWindowSizeSnapshot();
         _terminalInfo = TerminalChecker.CheckTerminal();
     }
 
     /// <summary>Returns a passive snapshot of independently assessed Kitty features.</summary>
     public static KittyCapabilities GetKittyCapabilities() {
-        Terminals terminal = GetTerminalInfo().Terminal;
-        Terminals reported = GetReportedTerminal(out string? version);
-        if (reported != Terminals.unknown) terminal = reported;
-        else if (Helpers.GetTerminal(Environment.GetEnvironmentVariable("TERM_PROGRAM") ?? string.Empty) == terminal)
-            version = Environment.GetEnvironmentVariable("TERM_PROGRAM_VERSION");
-        return KittyCapabilities.Detect(terminal, version, _terminalSupportsKitty, _kittyFeatureReplies);
+        lock (s_controlSequenceLock) {
+            Terminals terminal = GetTerminalInfo().Terminal;
+            Terminals reported = GetReportedTerminal(out string? version);
+            if (reported != Terminals.unknown) terminal = reported;
+            else if (Helpers.GetTerminal(Environment.GetEnvironmentVariable("TERM_PROGRAM") ?? string.Empty) == terminal)
+                version = Environment.GetEnvironmentVariable("TERM_PROGRAM_VERSION");
+            return KittyCapabilities.Detect(terminal, version, _terminalSupportsKitty, _kittyFeatureReplies);
+        }
     }
 
     internal static Terminals GetReportedTerminal(out string? version) {
-        version = null;
-        if (_terminalIdentity is null) return Terminals.unknown;
-        foreach (Terminals terminal in new[] { Terminals.Kitty, Terminals.WezTerm, Terminals.Ghostty, Terminals.Contour }) {
-            string name = terminal.ToString();
-            if (!_terminalIdentity.StartsWith(name + "(", StringComparison.OrdinalIgnoreCase) &&
-                !_terminalIdentity.StartsWith(name + " ", StringComparison.OrdinalIgnoreCase)) continue;
-            version = _terminalIdentity.Substring(name.Length).Trim('(', ')', ' ');
-            return terminal;
+        lock (s_controlSequenceLock) {
+            version = null;
+            if (_terminalIdentity is null) return Terminals.unknown;
+            foreach (Terminals terminal in new[] { Terminals.Kitty, Terminals.WezTerm, Terminals.Ghostty, Terminals.Contour }) {
+                string name = terminal.ToString();
+                if (!_terminalIdentity.StartsWith(name + "(", StringComparison.OrdinalIgnoreCase) &&
+                    !_terminalIdentity.StartsWith(name + " ", StringComparison.OrdinalIgnoreCase)) continue;
+                version = _terminalIdentity.Substring(name.Length).Trim('(', ')', ' ');
+                return terminal;
+            }
+            return Terminals.unknown;
         }
-        return Terminals.unknown;
     }
 
     /// <summary>Sets known cell metrics without writing queries or reading console input.</summary>
     public static void SetCellSize(int pixelWidth, int pixelHeight) {
         if (!IsValidCellSize(pixelWidth, pixelHeight))
             throw new ArgumentOutOfRangeException(nameof(pixelWidth), "Cell dimensions must be positive.");
-        _cellSize = new CellSize { PixelWidth = pixelWidth, PixelHeight = pixelHeight };
-        UpdateWindowSizeSnapshot();
+        lock (s_controlSequenceLock) {
+            _cellSize = new CellSize { PixelWidth = pixelWidth, PixelHeight = pixelHeight };
+            UpdateWindowSizeSnapshot();
+        }
     }
     /// <summary>
     /// Gets cached cell metrics, or the 10 by 20 fallback, without terminal I/O.
@@ -171,14 +181,16 @@ public static partial class Compatibility {
     /// </summary>
     /// <returns>The number of pixel sixels that will fit in a single character cell.</returns>
     public static CellSize GetCellSize() {
-        if (_cellSize is not null && !HasWindowSizeChanged()) {
-            // A caller may edit the returned public model; do not let it mutate
-            // the cached metrics used by subsequent conversions.
-            return new CellSize { PixelWidth = _cellSize.PixelWidth, PixelHeight = _cellSize.PixelHeight };
-        }
+        lock (s_controlSequenceLock) {
+            if (_cellSize is not null) {
+                // A caller may edit the returned public model; do not let it mutate
+                // the cached metrics used by subsequent conversions.
+                return new CellSize { PixelWidth = _cellSize.PixelWidth, PixelHeight = _cellSize.PixelHeight };
+            }
 
-        // Unknown metrics must not initiate terminal I/O during completion or import.
-        return GetPlatformDefaultCellSize();
+            // Unknown metrics must not initiate terminal I/O during completion or import.
+            return GetPlatformDefaultCellSize();
+        }
     }
 
     /// <summary>
@@ -217,36 +229,28 @@ public static partial class Compatibility {
     }
 
     private static bool HasWindowSizeChanged() {
+        var current = ReadWindowSize();
+        return current.HasValue && _lastWindowWidth.HasValue && _lastWindowHeight.HasValue &&
+            (_lastWindowWidth.Value != current.Value.Width || _lastWindowHeight.Value != current.Value.Height);
+    }
+
+    private static (int Width, int Height)? ReadConsoleWindowSize() {
         if (Console.IsOutputRedirected || Console.IsInputRedirected) {
-            return false;
+            return null;
         }
 
         try {
-            int currentWidth = Console.WindowWidth;
-            int currentHeight = Console.WindowHeight;
-
-            return _lastWindowWidth.HasValue &&
-                _lastWindowHeight.HasValue &&
-                (_lastWindowWidth.Value != currentWidth || _lastWindowHeight.Value != currentHeight);
+            return (Console.WindowWidth, Console.WindowHeight);
         }
         catch {
-            return false;
+            return null;
         }
     }
 
     private static void UpdateWindowSizeSnapshot() {
-        if (Console.IsOutputRedirected || Console.IsInputRedirected) {
-            return;
-        }
-
-        try {
-            _lastWindowWidth = Console.WindowWidth;
-            _lastWindowHeight = Console.WindowHeight;
-        }
-        catch {
-            _lastWindowWidth = null;
-            _lastWindowHeight = null;
-        }
+        var current = ReadWindowSize();
+        _lastWindowWidth = current?.Width;
+        _lastWindowHeight = current?.Height;
     }
 
     /// <summary>
@@ -255,10 +259,12 @@ public static partial class Compatibility {
     /// </summary>
     /// <returns>True if the terminal supports sixel graphics, false otherwise.</returns>
     public static bool TerminalSupportsSixel() {
-        if (_terminalSupportsSixel.HasValue) {
-            return _terminalSupportsSixel.Value;
+        lock (s_controlSequenceLock) {
+            if (_terminalSupportsSixel.HasValue) {
+                return _terminalSupportsSixel.Value;
+            }
+            return GetTerminalInfo().Protocol.Contains(ImageProtocol.Sixel);
         }
-        return GetTerminalInfo().Protocol.Contains(ImageProtocol.Sixel);
     }
 
     /// <summary>
@@ -267,10 +273,12 @@ public static partial class Compatibility {
     /// </summary>
     /// <returns>True if the terminal supports kitty graphics, false otherwise.</returns>
     public static bool TerminalSupportsKitty() {
-        if (_terminalSupportsKitty.HasValue) {
-            return _terminalSupportsKitty.Value;
+        lock (s_controlSequenceLock) {
+            if (_terminalSupportsKitty.HasValue) {
+                return _terminalSupportsKitty.Value;
+            }
+            return GetTerminalInfo().Protocol.Contains(ImageProtocol.KittyGraphicsProtocol);
         }
-        return GetTerminalInfo().Protocol.Contains(ImageProtocol.KittyGraphicsProtocol);
     }
 
     /// <summary>The DA1 code that announces the Good Image Protocol.</summary>
@@ -289,18 +297,22 @@ public static partial class Compatibility {
     /// No environment guess: Contour, for one, enables it only by configuration. The protocol is a
     /// preview of an alpha specification and is never selected automatically.
     /// </summary>
-    public static bool TerminalSupportsGoodImageProtocol() => _terminalSupportsGoodImageProtocol ?? false;
+    public static bool TerminalSupportsGoodImageProtocol() {
+        lock (s_controlSequenceLock) { return _terminalSupportsGoodImageProtocol ?? false; }
+    }
 
     /// <summary>
     /// Get the terminal info
     /// </summary>
     /// <returns>The terminal protocol</returns>
     public static TerminalInfo GetTerminalInfo() {
-        if (_terminalInfo is not null) {
+        lock (s_controlSequenceLock) {
+            if (_terminalInfo is not null) {
+                return _terminalInfo;
+            }
+            _terminalInfo = TerminalChecker.CheckTerminal();
             return _terminalInfo;
         }
-        _terminalInfo = TerminalChecker.CheckTerminal();
-        return _terminalInfo;
     }
 
 #if NET7_0_OR_GREATER

@@ -93,10 +93,11 @@ public static class TerminalChecker {
         }
         // Reading cached probe results is passive; discovery never initiates I/O.
         List<ImageProtocol>? protocolList = [.. detectedProtocols];
-        if (Compatibility._terminalSupportsKitty == false) protocolList.Remove(ImageProtocol.KittyGraphicsProtocol);
-        if (Compatibility._terminalSupportsSixel == false) protocolList.Remove(ImageProtocol.Sixel);
-        bool kittySupported = Compatibility._terminalSupportsKitty == true;
-        bool sixelSupported = Compatibility._terminalSupportsSixel == true;
+        var runtime = Compatibility.GetRuntimeCapabilities();
+        if (runtime.Kitty == false) protocolList.Remove(ImageProtocol.KittyGraphicsProtocol);
+        if (runtime.Sixel == false) protocolList.Remove(ImageProtocol.Sixel);
+        bool kittySupported = runtime.Kitty == true;
+        bool sixelSupported = runtime.Sixel == true;
         if (kittySupported && !protocolList.Contains(ImageProtocol.KittyGraphicsProtocol))
             protocolList.Insert(0, ImageProtocol.KittyGraphicsProtocol);
         if (sixelSupported && !protocolList.Contains(ImageProtocol.Sixel))

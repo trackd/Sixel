@@ -32,11 +32,9 @@ public static class ConvertTo {
         // Improved: If Auto, select the best supported protocol by priority (Sixel > Kitty > Inline > Blocks)
         ImageProtocol protocol = imageProtocol;
         if (imageProtocol == ImageProtocol.Auto) {
-            protocol = autoProtocol.Contains(ImageProtocol.Sixel)
-                ? ImageProtocol.Sixel
-                : autoProtocol.Contains(ImageProtocol.KittyGraphicsProtocol)
-                ? ImageProtocol.KittyGraphicsProtocol
-                : autoProtocol.Contains(ImageProtocol.InlineImageProtocol) ? ImageProtocol.InlineImageProtocol : ImageProtocol.Blocks;
+            ImageProtocol supported = default;
+            foreach (ImageProtocol available in autoProtocol) supported |= available;
+            protocol = ImageProtocolHelper.GetBestSupported(supported);
         }
         // Load the image once to avoid duplicate loading
         using var image = ImageBackend.Load(imageStream);

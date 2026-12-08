@@ -75,7 +75,8 @@ internal static class KittyImage {
 
     private static int AnimationDelay(ImageBackend image, int index) {
         int delay = image.FrameDelay(index);
-        return delay == 0 ? -1 : delay;
+        // Zero-duration source frames still need to be displayed; negative Kitty gaps hide them.
+        return delay <= 0 ? GifTiming.DefaultDelay : delay;
     }
 
     private static void WriteFrame(TextWriter writer, ImageBackend image, int index, List<string> controls, KittyImageOptions options) {
@@ -84,10 +85,8 @@ internal static class KittyImage {
             return;
         }
         byte[] data = image.FrameBytes(index, options.Format);
-        if (options.Format != 100) {
-            controls.Add(Number('s', image.Width));
-            controls.Add(Number('v', image.Height));
-        }
+        controls.Add(Number('s', image.Width));
+        controls.Add(Number('v', image.Height));
         KittyProtocol.WriteTo(writer, controls, data, options.Tmux, options.ChunkSize);
     }
     internal static string Number(char key, long value) => key + "=" + value.ToString(CultureInfo.InvariantCulture);

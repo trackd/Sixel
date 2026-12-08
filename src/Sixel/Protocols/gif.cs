@@ -58,6 +58,8 @@ public static class GifToSixel {
         PlaySixelGif(gif, writer, leadingBlankLine: true, CT);
 
     internal static void PlaySixelGif(SixelGif gif, VTWriter writer, bool leadingBlankLine, CancellationToken CT) {
+        if (gif.Sixel.Count == 0)
+            throw new ArgumentException("The GIF must contain at least one frame.", nameof(gif));
         if (gif.Height <= 0)
             throw new ArgumentOutOfRangeException(nameof(gif), "The GIF height must be positive.");
         int viewportHeight = ImagePlacement.GetViewportHeight();

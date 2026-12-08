@@ -227,7 +227,7 @@ public sealed class ConvertGoodImageCmdlet : PSCmdlet {
                 ImageFormatting.Mark(output);
             WriteObject(output);
         }
-        catch (Exception exception) {
+        catch (Exception exception) when (exception is not PipelineStoppedException) {
             WriteError(new ErrorRecord(exception, "ConvertGoodImageCmdlet", ErrorCategory.InvalidData, MyInvocation.BoundParameters));
         }
         finally {

@@ -41,11 +41,10 @@ public static class ImageFormatting {
             // for display only. This applies to inline uploads and named renders.
             const string inline = "\u001bP!go=s";
             const string named = "\u001bP!go=r";
-            if ((payload.StartsWith(inline, StringComparison.Ordinal) ||
-                 payload.StartsWith(named, StringComparison.Ordinal)) &&
-                payload.Length > inline.Length &&
-                (payload[inline.Length] == ',' || payload[inline.Length] == '\u001b'))
-                return payload.Insert(inline.Length, ",u,l");
+            int render = payload.StartsWith(inline, StringComparison.Ordinal) ? 0 : payload.LastIndexOf(named, StringComparison.Ordinal);
+            int end = render + inline.Length;
+            if (render >= 0 && payload.Length > end && (payload[end] == ',' || payload[end] == '\u001b'))
+                return payload.Insert(end, ",u,l");
             return payload;
         }
 

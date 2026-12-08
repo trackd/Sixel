@@ -60,8 +60,8 @@ public sealed class PixelLoopTests {
         using var image = new Image<Rgba32>(102, 1);
         for (int x = 0; x < image.Width; x++) image[x, 0] = colors[x / 17];
         const string expected = "\u001bP0;1q\"1;1;102;1#0;2;0;0;0" +
-            "#0;2;100;0;0#1;2;100;0;0#2;2;0;0;100" +
-            "#0!17@!34?#1!17@#2!17@#0!17@$\u001b\\";
+            "#0;2;100;0;0#1;2;0;0;100" +
+            "#0!17@!34?#0!17@#1!17@#0!17@$\u001b\\";
         Assert.Equal(expected, Protocols.Sixel.FrameToSixelString(image.Frames.RootFrame));
     }
 

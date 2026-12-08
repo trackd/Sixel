@@ -43,12 +43,22 @@ internal static class TerminalQuery {
         "\x1b[>q\x1b[16t\x1b[14t\x1b[18t\x1b[c";
 
     internal static string Read(string query, IQueryTransport transport) {
+        string reply = string.Empty;
+        try {
+            if (transport.IsRedirected || transport.KeyAvailable) return string.Empty;
+            using IDisposable? inputMode = (transport as IQueryInputMode)?.EnterQueryMode();
+            reply = ReadCore(query, transport);
+        }
+        catch (InvalidOperationException) { }
+        catch (IOException) { }
+        return reply;
+    }
+
+    private static string ReadCore(string query, IQueryTransport transport) {
         try {
             // Pending input belongs to the user. Never drain it to make room.
             if (transport.IsRedirected || transport.KeyAvailable)
                 return string.Empty;
-
-            using IDisposable? inputMode = (transport as IQueryInputMode)?.EnterQueryMode();
 
             bool fenced = query == KittyAndDeviceAttributes || query == RuntimeProbe;
             var result = new StringBuilder();

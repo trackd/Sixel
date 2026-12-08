@@ -229,7 +229,7 @@ public sealed class ConvertKittyCmdlet : PSCmdlet {
                 ImageFormatting.Mark(output);
             WriteObject(output);
         }
-        catch (Exception exception) {
+        catch (Exception exception) when (exception is not PipelineStoppedException) {
             WriteError(new ErrorRecord(exception, "ConvertKittyCmdlet", ErrorCategory.InvalidData, MyInvocation.BoundParameters));
         }
         finally {

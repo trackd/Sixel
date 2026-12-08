@@ -28,7 +28,7 @@ System.Drawing types instead of ImageSharp types; cmdlet parameters are unchange
 
 Windows Terminal supports Sixel from version 1.22.  
 
-VSCode 1.101+, also requires "Enable Images","Windows Enable Conpty", "Windows Use Conpty Dll" enabled.  
+VSCode 1.102+, also requires "Enable Images","Windows Enable Conpty", "Windows Use Conpty Dll" enabled.
 
 There is an example sixel file in the ./assets folder that can be used for testing  
 

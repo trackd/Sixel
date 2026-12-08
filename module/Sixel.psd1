@@ -24,7 +24,7 @@
     ✔️ Block cells
         - Fallback to block cells if no image protocol is supported.
 
-    Note: Sixel requires Windows Terminal v1.22+ or VSCode 1.101+.
+    Note: Sixel requires Windows Terminal v1.22+ or VSCode 1.102+.
     VSCode requires "Enable Images", "Windows Enable Conpty", "Windows Use Conpty Dll" enabled.
 '
     CmdletsToExport        = 'ConvertTo-Sixel', 'ConvertTo-SixelGif', 'ConvertTo-Kitty', 'ConvertTo-GoodImage'

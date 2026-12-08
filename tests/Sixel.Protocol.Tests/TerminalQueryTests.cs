@@ -9,6 +9,7 @@ namespace Sixel.Protocol.Tests;
 public sealed class TerminalQueryTests : IDisposable {
     private readonly Dictionary<FieldInfo, object?> saved = [];
     private readonly Func<IQueryTransport> originalFactory = Compatibility.CreateQueryTransport;
+    private readonly Func<(int Width, int Height)?> originalWindowSize = Compatibility.ReadWindowSize;
 
     public TerminalQueryTests() {
         foreach (string name in new[] { "_cellSize", "_terminalInfo", "_terminalSupportsKitty", "_terminalSupportsSixel", "_terminalSupportsGoodImageProtocol", "_lastWindowWidth", "_lastWindowHeight", "_runtimeProbeAttempted", "_runtimeProbeCompleted", "_terminalIdentity", "_kittyFeatureReplies" }) {
@@ -20,6 +21,7 @@ public sealed class TerminalQueryTests : IDisposable {
 
     public void Dispose() {
         Compatibility.CreateQueryTransport = originalFactory;
+        Compatibility.ReadWindowSize = originalWindowSize;
         foreach (KeyValuePair<FieldInfo, object?> entry in saved) entry.Key.SetValue(null, entry.Value);
     }
 
@@ -54,6 +56,50 @@ public sealed class TerminalQueryTests : IDisposable {
         var terminal = new FakeTransport("") { OnWrite = () => throw new IOException("Write failed") };
         Assert.Empty(TerminalQuery.Read(TerminalQuery.RuntimeProbe, terminal));
         Assert.False(terminal.ModeActive);
+    }
+
+    [Fact]
+    public void SuccessfulReplySurvivesInputModeRestoreFailure() {
+        var terminal = new FakeTransport("\x1b[6;24;12t") { FailRestore = true };
+        Assert.Equal("\x1b[6;24;12t", TerminalQuery.Read("[16t", terminal));
+        Assert.False(terminal.ModeActive);
+    }
+
+    [Fact]
+    public void ResizeTimeoutRetainsMetricsAndAllowsOneAttemptAtTheNextResize() {
+        (int Width, int Height) window = (80, 24);
+        Compatibility.ReadWindowSize = () => window;
+        Compatibility.CreateQueryTransport = () => new FakeTransport("\x1b[6;24;12t\x1b[?62;4c");
+        Compatibility.EnsureRuntimeProbe();
+        window = (100, 30);
+        Assert.Equal(12, Compatibility.GetCellSize().PixelWidth);
+        var timeout = new FakeTransport("");
+        Compatibility.CreateQueryTransport = () => timeout;
+        Compatibility.EnsureRuntimeProbe();
+        Compatibility.EnsureRuntimeProbe();
+        Assert.Single(timeout.Writes);
+        Assert.Equal(12, Compatibility.GetCellSize().PixelWidth);
+        Assert.Equal(24, Compatibility.GetCellSize().PixelHeight);
+        Assert.False(Compatibility.RequiresRuntimeProbe);
+        window = (120, 40);
+        Assert.True(Compatibility.RequiresRuntimeProbe);
+        Compatibility.CreateQueryTransport = () => new FakeTransport("\x1b[6;28;14t\x1b[?62;4c");
+        Compatibility.EnsureRuntimeProbe();
+        Assert.Equal(14, Compatibility.GetCellSize().PixelWidth);
+        Assert.Equal(28, Compatibility.GetCellSize().PixelHeight);
+    }
+
+    [Fact]
+    public void ExplicitCellSizeSurvivesResizeAndARefreshWithoutMetrics() {
+        (int Width, int Height) window = (80, 24);
+        Compatibility.ReadWindowSize = () => window;
+        Compatibility.SetCellSize(13, 27);
+        window = (100, 30);
+        Assert.Equal(13, Compatibility.GetCellSize().PixelWidth);
+        Compatibility.CreateQueryTransport = () => new FakeTransport("\x1b[?62;4c");
+        Compatibility.RefreshTerminalInfo();
+        Assert.Equal(13, Compatibility.GetCellSize().PixelWidth);
+        Assert.Equal(27, Compatibility.GetCellSize().PixelHeight);
     }
 
     [Fact]
@@ -243,7 +289,11 @@ public sealed class TerminalQueryTests : IDisposable {
         internal bool ModeActive { get; private set; }
         internal int ModeEntries { get; private set; }
         public IDisposable EnterQueryMode() { ModeEntries++; ModeActive = true; return this; }
-        public void Dispose() => ModeActive = false;
+        internal bool FailRestore { get; init; }
+        public void Dispose() {
+            ModeActive = false;
+            if (FailRestore) throw new IOException("Restore failed");
+        }
         internal string Remaining => new([.. input.Select(item => item.Character)]);
         public bool IsRedirected { get; init; }
         public bool KeyAvailable => input.Count > 0 && input.Peek().At <= ElapsedMilliseconds;

@@ -28,7 +28,7 @@ public static class Blocks {
                     // *2 because each cell is 2 pixels high for blocks.
                     Size = new Size(targetWidth, targetHeight),
                     Sampler = KnownResamplers.Bicubic,
-                    PremultiplyAlpha = false
+                    PremultiplyAlpha = true
                 });
             });
         }

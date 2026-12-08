@@ -28,7 +28,7 @@ public static partial class Sixel {
         internal void Pixel(byte red, byte green, byte blue, byte alpha, int count) {
             int color = -1;
             if (alpha != 0) {
-                uint rgba = (uint)(red | green << 8 | blue << 16 | alpha << 24);
+                uint rgba = (uint)(red | green << 8 | blue << 16);
                 if (!palette.TryGetValue(rgba, out color)) {
                     color = palette.Count;
                     palette.Add(rgba, color);

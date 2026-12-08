@@ -244,6 +244,48 @@ public sealed class KittyClientTests {
         else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux)) {
             Assert.Equal(new byte[] { 17, 29, 41 }, File.ReadAllBytes("/dev/shm" + transfer.Reference));
         }
+        else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX)) {
+            using var handle = new Microsoft.Win32.SafeHandles.SafeFileHandle((IntPtr)MacOpenReadOnly(transfer.Reference, 0), true);
+            Assert.False(handle.IsInvalid);
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(handle));
+            byte[] bytes = new byte[3];
+            Assert.Equal((nint)3, MacRead(handle, bytes, 3));
+            Assert.Equal(new byte[] { 17, 29, 41 }, bytes);
+        }
+    }
+
+#pragma warning disable SYSLIB1054, CA2101
+    [DllImport("/usr/lib/libSystem.B.dylib", EntryPoint = "shm_open", SetLastError = true)]
+    private static extern int MacOpenReadOnly(string name, int flags);
+    [DllImport("/usr/lib/libSystem.B.dylib", EntryPoint = "read", SetLastError = true)]
+    private static extern nint MacRead(Microsoft.Win32.SafeHandles.SafeFileHandle handle, [Out] byte[] bytes, nuint count);
+#pragma warning restore SYSLIB1054, CA2101
+
+    [Fact]
+    public void UnixTemporaryTransferHasOnlyOwnerPermissions() {
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) return;
+        using var transfer = KittyTransfer.CreateTemporaryFile([1, 2, 3]);
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(transfer.Reference));
+        Assert.Equal(new byte[] { 1, 2, 3 }, File.ReadAllBytes(transfer.Reference));
+    }
+
+    [Theory]
+    [InlineData("png")]
+    [InlineData("webp")]
+    public void ZeroDelayAnimationFramesRemainVisible(string format) {
+        using var image = new Image<Rgba32>(1, 1, new Rgba32(255, 0, 0));
+        image.Frames.AddFrame(image.Frames.RootFrame);
+        foreach (var frame in image.Frames) {
+            frame.Metadata.GetPngMetadata().FrameDelay = new Rational(0, 100);
+            frame.Metadata.GetWebpMetadata().FrameDelay = 0;
+        }
+        using var stream = new MemoryStream();
+        if (format == "png") image.SaveAsPng(stream); else image.SaveAsWebp(stream);
+        stream.Position = 0;
+        string encoded = KittyImage.Encode(stream, new KittyImageOptions { Animate = true, ImageId = 42 }).Text;
+        Assert.Contains("r=1,z=100", encoded);
+        Assert.Contains("X=1,z=100", encoded);
+        Assert.DoesNotContain("z=-1", encoded);
     }
 
     [Theory]

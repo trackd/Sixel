@@ -6,11 +6,18 @@ internal sealed class PaletteDither {
     private int[] colors;
     private Node[] nodes;
     private int root;
+    private readonly IComparer<int>[] axisComparers;
     private readonly int[] cacheKeys = new int[16384];
     private readonly int[] cacheColors = new int[16384];
 
     internal PaletteDither(int[] colors) {
         this.colors = colors;
+        axisComparers = new IComparer<int>[3];
+        for (int axis = 0; axis < 3; axis++) {
+            int shift = axis * 8;
+            axisComparers[axis] = Comparer<int>.Create((a, b) =>
+                ((this.colors[a] >> shift) & 255).CompareTo((this.colors[b] >> shift) & 255));
+        }
         nodes = new Node[colors.Length];
         root = BuildTree();
     }
@@ -40,8 +47,7 @@ internal sealed class PaletteDither {
         }
         int shift = maxG - minG > maxR - minR ? 8 : 16;
         if (maxB - minB > Math.Max(maxR - minR, maxG - minG)) shift = 0;
-        Array.Sort(order, start, count, Comparer<int>.Create((a, b) =>
-            ((colors[a] >> shift) & 255).CompareTo((colors[b] >> shift) & 255)));
+        Array.Sort(order, start, count, axisComparers[shift / 8]);
         int middle = start + count / 2;
         int index = order[middle];
         nodes[index] = new Node {

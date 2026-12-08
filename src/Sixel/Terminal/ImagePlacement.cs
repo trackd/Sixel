@@ -10,12 +10,13 @@ internal static class ImagePlacement {
     // IND (ESC D) scrolls like a newline but keeps the cursor column, so an
     // image drawn after CUP or other text starts where the cursor was.
     internal static string Begin(int rows) {
-        var result = new StringBuilder();
+        string count = rows.ToString(CultureInfo.InvariantCulture);
+        var result = new StringBuilder(checked(rows * 2 + count.Length + 5));
         for (int row = 0; row < rows; row++)
             result.Append("\x1b" + "D");
         return result.
             Append("\x1b[").
-            Append(rows.ToString(CultureInfo.InvariantCulture)).
+            Append(count).
             Append("A\x1b" + "7").ToString();
     }
 

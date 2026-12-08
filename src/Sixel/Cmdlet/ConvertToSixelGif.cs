@@ -10,7 +10,7 @@ namespace Sixel.Cmdlet;
 [Cmdlet(VerbsData.ConvertTo, "SixelGif", DefaultParameterSetName = "Path")]
 [Alias("gif")]
 [OutputType(typeof(SixelGif))]
-public sealed class ConvertSixelGifCmdlet : PSCmdlet {
+public sealed class ConvertSixelGifCmdlet : PSCmdlet, IDisposable {
     private static readonly HttpClient _httpClient = new();
     private volatile bool _stopping;
 
@@ -145,7 +145,7 @@ public sealed class ConvertSixelGifCmdlet : PSCmdlet {
             }
             WriteObject(GifToSixel.ConvertGif(imageStream, MaxColors, Width, LoopCount));
         }
-        catch (Exception ex) {
+        catch (Exception ex) when (ex is not PipelineStoppedException) {
             WriteError(new ErrorRecord(ex, "ConvertSixelGifCmdlet", ErrorCategory.NotSpecified, MyInvocation.BoundParameters));
         }
         finally {
@@ -159,7 +159,11 @@ public sealed class ConvertSixelGifCmdlet : PSCmdlet {
     protected override void StopProcessing() =>
         _stopping = true;
     protected override void EndProcessing() =>
+        Dispose();
+    public void Dispose() {
         Console.CancelKeyPress -= OnCancelKeyPress;
+        GC.SuppressFinalize(this);
+    }
     private void OnCancelKeyPress(object? sender, ConsoleCancelEventArgs args) =>
         _stopping = true;
 }
