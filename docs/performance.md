@@ -13,7 +13,9 @@ a seekable buffer. Timeout and pipeline-stop cancellation cover headers and body
 cancellation also disposes the HTTP response because framework HTTP streams can ignore a token
 while a body read is pending. PowerShell output remains on the pipeline thread. Core Base64
 decoding uses `Base64.IsValid` to calculate the exact decoded length instead of manual whitespace
-and padding counting; the net472 fallback remains unchanged.
+and padding counting. When validation fails, it falls back to `Convert.FromBase64String` to retain
+decoder compatibility with nonzero unused padding bits; malformed input still throws. The net472
+fallback remains unchanged.
 
 A dependency-free diagnostic compared six zlib settings across eight encoded/decoded image
 inputs, including three GIF frames. Every compressed result roundtripped to identical bytes.
@@ -33,7 +35,7 @@ results are under `artifacts/net10-evaluation/`; no new dependency was added.
 Regression coverage includes exact passthrough PNG bytes, buffer identity/ranges, forward-only
 short reads, subclass behavior, headers/body cancellation, timeout, response disposal, subsequent
 records after errors, and public cmdlet stopping through stalled loopback HTTP responses.
-The full Release build passed 2,382 protocol tests and 102 Pester tests (two optional consumer
+The full Release build passed 2,388 protocol tests and 102 Pester tests (two optional consumer
 checks skipped). The Windows PowerShell 5.1 compatibility suite passed 75 tests with the same
 two optional skips. These checks verify output and cancellation behavior; no new visual
 terminal-rendering verification was performed.

@@ -322,8 +322,10 @@ public static partial class Compatibility {
         ArgumentNullException.ThrowIfNull(b64);
         var matches = Base64Image().EnumerateMatches(b64);
         ReadOnlySpan<char> source = b64.AsSpan(matches.MoveNext() ? matches.Current.Length : 0);
+        // IsValid requires zero unused padding bits; Convert historically accepts nonzero bits.
+        // Preserve that decoder contract, including its format errors, on the uncommon fallback.
         if (!System.Buffers.Text.Base64.IsValid(source, out int decodedLength))
-            throw new FormatException("The input is not a valid Base-64 string.");
+            return Convert.FromBase64String(TrimBase64(b64));
         byte[] result = decodedLength == 0 ? [] : new byte[decodedLength];
         if (!Convert.TryFromBase64Chars(source, result, out _))
             throw new FormatException("The input is not a valid Base-64 string.");

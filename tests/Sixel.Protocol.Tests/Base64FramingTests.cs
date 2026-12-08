@@ -90,6 +90,19 @@ public sealed class Base64FramingTests {
     }
 
     [Theory]
+    [InlineData("AR==", "01")]
+    [InlineData("AQJ=", "0102")]
+    [InlineData(" A R = = \r\n", "01")]
+    [InlineData("AQJ = \n", "0102")]
+    [InlineData("data:image/png;base64,AR==", "01")]
+    [InlineData("DATA:IMAGE/PNG;BASE64,\r\nAQJ=", "0102")]
+    public void Base64DecodeAcceptsNoncanonicalPaddingLikeConvert(string input, string expectedHex) {
+        byte[] expected = Convert.FromHexString(expectedHex);
+        Assert.Equal(expected, Convert.FromBase64String(Compatibility.TrimBase64(input)));
+        Assert.Equal(expected, Compatibility.DecodeBase64(input));
+    }
+
+    [Theory]
     [InlineData(4097)] [InlineData(262144)]
     public void Base64DecodePreservesLargeMimeLineBreaksAndPadding(int length) {
         byte[] source = new byte[length]; new Random(721).NextBytes(source);
