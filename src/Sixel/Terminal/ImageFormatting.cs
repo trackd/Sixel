@@ -32,10 +32,22 @@ public static class ImageFormatting {
     }
 
     internal static string Place(string payload, int rows, int viewportHeight) {
-        // Redirected/unknown output remains protocol-only. An origin that scrolls off
-        // the page cannot be restored: oversized images use the protocol's native scrolling.
-        if (rows <= 0 || viewportHeight <= 0 || rows >= viewportHeight)
+        // Redirected/unknown output remains protocol-only.
+        if (rows <= 0 || viewportHeight <= 0)
             return payload;
+        if (rows >= viewportHeight) {
+            // An origin that scrolls off the page cannot be restored. Good Image
+            // defaults to neither cursor advancement nor scrolling, so request both
+            // for display only. This applies to inline uploads and named renders.
+            const string inline = "\u001bP!go=s";
+            const string named = "\u001bP!go=r";
+            if ((payload.StartsWith(inline, StringComparison.Ordinal) ||
+                 payload.StartsWith(named, StringComparison.Ordinal)) &&
+                payload.Length > inline.Length &&
+                (payload[inline.Length] == ',' || payload[inline.Length] == '\u001b'))
+                return payload.Insert(inline.Length, ",u,l");
+            return payload;
+        }
 
         // Reserve before saving the origin. Restore after the protocol, regardless of
         // whether that terminal moved its cursor. OutOfBand supplies the final newline,

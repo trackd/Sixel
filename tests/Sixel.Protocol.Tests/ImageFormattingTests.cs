@@ -5,6 +5,19 @@ namespace Sixel.Protocol.Tests;
 
 public sealed class ImageFormattingTests {
     [Theory]
+    [InlineData(24)]
+    [InlineData(25)]
+    public void OversizedGoodImageDisplayEnablesNativeScrollingForInlineAndNamedRenders(int rows) {
+        string inline = "\u001bP!go=s,f=4,c=8,r=" + rows + ";UE5H\u001b\\";
+        string named = "\u001bP!go=r,n=preview,c=8,r=" + rows + "\u001b\\";
+        foreach (string payload in new[] { inline, named }) {
+            Assert.Equal("\u001bP!go=" + payload[6] + ",u,l" + payload.Substring(7),
+                ImageFormatting.Place(payload, rows, 24));
+            Assert.Equal(payload, ImageFormatting.Place(payload, rows, 0));
+        }
+    }
+
+    [Theory]
     [InlineData(0, 1, false)]
     [InlineData(0, 2, true)]
     [InlineData(20, 3, false)]

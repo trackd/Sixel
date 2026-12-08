@@ -121,6 +121,9 @@ try {
     $report.NativeReplies = Send-NativeAnimation ([string]$native)
     $report.NativeReplyFenced = $report.NativeReplies -match '\x1b\[\?[0-9;]*c$'
     $report.NativeErrors = @([regex]::Matches($report.NativeReplies, '\x1b_G[^;\x1b]*;(?<Message>[^\x1b]+)\x1b\\') | ForEach-Object { $_.Groups['Message'].Value } | Where-Object { $_ -ne 'OK' })
+    if (-not $report.NativeReplyFenced) {
+        throw 'Native animation timed out without the DA fence; further probes were stopped.'
+    }
     foreach ($sample in 1..8) {
         Start-Sleep -Milliseconds 175
         $position = Get-CursorReport

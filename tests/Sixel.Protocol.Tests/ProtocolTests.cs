@@ -124,8 +124,8 @@ public sealed class ProtocolTests : IDisposable {
             };
             Assert.StartsWith(start, output.Data, StringComparison.Ordinal);
             Assert.EndsWith(protocol == ImageProtocol.InlineImageProtocol ? "\a" : "\x1b\\", output.Data, StringComparison.Ordinal);
-            Assert.DoesNotContain("\x1b7", output.Data);
-            Assert.DoesNotContain("\x1b8", output.Data);
+            Assert.DoesNotContain("\u001b7", output.Data, StringComparison.Ordinal);
+            Assert.DoesNotContain("\u001b8", output.Data, StringComparison.Ordinal);
             Assert.DoesNotContain("\x1b[?80", output.Data);
             Assert.DoesNotContain("\x1b[?8452", output.Data);
             if (protocol == ImageProtocol.InlineImageProtocol) {
