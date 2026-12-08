@@ -8,7 +8,7 @@ other session and cannot establish the state of this repository or the user's ac
 
 | Claim | Verification and disposition |
 |---|---|
-| Darwin arm64 `shm_open` mode argument | Confirmed ABI mismatch: Darwin declares the mode variadically and Apple arm64 passes variadic arguments on the stack. Supply the promoted mode in the stack slot on arm64; retain the ordinary x64 call. Also check `fchmod` before writing. A chmod-only fix would not repair the creation-time ABI. |
+| Darwin arm64 `shm_open` mode argument | Confirmed ABI mismatch: Darwin declares the mode variadically and Apple arm64 passes variadic arguments on the stack. Supply the promoted mode in the stack slot on arm64; retain the ordinary x64 call. The suggested fchmod workaround is incorrect for this descriptor: ARM64 CI returned EINVAL, so it was removed. A chmod-only fix would not repair the creation-time ABI either. |
 | macOS tests only check the encoded name | Confirmed. The test now independently opens the object, checks 0600 permissions and reads all payload bytes. This branch requires macOS execution. |
 | Cell metrics lost after resize/failed refresh | Confirmed. Keep last known metrics, record attempted window snapshots even on timeout, and permit a fresh attempt at the next resize without repeated queries at the same size. Explicitly supplied metrics survive resizing and metric-less replies. |
 | Tall named Good Image upload + render | Confirmed. Apply native cursor/scroll flags to the final render packet, preserving the upload packet and protocol-only redirected output. |

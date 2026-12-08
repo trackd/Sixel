@@ -82,7 +82,6 @@ public sealed class KittyTransfer : IDisposable {
         try {
             using var handle = new SafeFileHandle((IntPtr)descriptor, ownsHandle: true);
             if (mac) {
-                if (Native.MacChmod(handle, 0x180) != 0) throw new Win32Exception(Marshal.GetLastWin32Error());
                 WriteMacSharedMemory(handle, payload);
             }
             else {
@@ -167,8 +166,6 @@ public sealed class KittyTransfer : IDisposable {
         // Six unused register slots put the promoted mode argument in its ABI stack slot.
         [DllImport("/usr/lib/libSystem.B.dylib", EntryPoint = "shm_open", SetLastError = true)]
         private static extern int MacOpenArm64(string name, int flags, nint x2, nint x3, nint x4, nint x5, nint x6, nint x7, uint mode);
-        [DllImport("/usr/lib/libSystem.B.dylib", EntryPoint = "fchmod", SetLastError = true)]
-        internal static extern int MacChmod(SafeFileHandle descriptor, ushort mode);
         [DllImport("/usr/lib/libSystem.B.dylib", EntryPoint = "shm_unlink", SetLastError = true)]
         internal static extern int MacUnlink(string name);
         [DllImport("/usr/lib/libSystem.B.dylib", EntryPoint = "ftruncate", SetLastError = true)]
