@@ -1,5 +1,4 @@
 using System.Management.Automation;
-using System.Net.Http;
 using System.Text;
 using Sixel.Protocols;
 using Sixel.Terminal;
@@ -11,7 +10,7 @@ namespace Sixel.Cmdlet;
 [Cmdlet(VerbsData.ConvertTo, "Kitty", DefaultParameterSetName = "Path")]
 [OutputType(typeof(string))]
 public sealed class ConvertKittyCmdlet : PSCmdlet {
-    private static readonly HttpClient Client = new();
+    private readonly ImageDownload download = new();
 
     [Parameter(Mandatory = true, Position = 0, ValueFromPipelineByPropertyName = true, ParameterSetName = "Path")]
     [Alias("FullName")]
@@ -206,11 +205,7 @@ public sealed class ConvertKittyCmdlet : PSCmdlet {
                 case "Stream": source = Stream; break;
                 case "Base64": source = new MemoryStream(Compatibility.DecodeBase64(Base64!)); break;
                 case "Url":
-                    using (var cancellation = new CancellationTokenSource(Timeout)) {
-                        using HttpResponseMessage response = Client.GetAsync(Url, cancellation.Token).GetAwaiter().GetResult();
-                        response.EnsureSuccessStatusCode();
-                        source = new MemoryStream(response.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult());
-                    }
+                    source = download.Read(Url, Timeout);
                     break;
             }
             if (source is null) throw new ArgumentException("An image source is required.");
@@ -241,4 +236,6 @@ public sealed class ConvertKittyCmdlet : PSCmdlet {
             if (ParameterSetName != "Stream") source?.Dispose();
         }
     }
+
+    protected override void StopProcessing() => download.Stop();
 }

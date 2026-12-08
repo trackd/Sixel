@@ -172,7 +172,7 @@ Accept wildcard characters: False
 
 ### -Timeout
 
-Download timeout. Default: 15 seconds.
+Download timeout covering response headers and the full body. Default: 15 seconds. Stopping the pipeline cancels a pending download.
 
 ```yaml
 Type: TimeSpan

@@ -1,5 +1,4 @@
 using System.Management.Automation;
-using System.Net.Http;
 using Sixel.Protocols;
 using Sixel.Terminal;
 using Sixel.Terminal.Models;
@@ -10,7 +9,7 @@ namespace Sixel.Cmdlet;
 [Cmdlet(VerbsData.ConvertTo, "GoodImage", DefaultParameterSetName = "Path")]
 [OutputType(typeof(string))]
 public sealed class ConvertGoodImageCmdlet : PSCmdlet {
-    private static readonly HttpClient Client = new();
+    private readonly ImageDownload download = new();
 
     [Parameter(Mandatory = true, Position = 0, ValueFromPipelineByPropertyName = true, ParameterSetName = "Path")]
     [Alias("FullName")]
@@ -203,13 +202,12 @@ public sealed class ConvertGoodImageCmdlet : PSCmdlet {
                     return;
                 case "Path": source = File.OpenRead(SessionState.Path.GetUnresolvedProviderPathFromPSPath(Path)); break;
                 case "Stream": source = Stream; break;
-                case "Base64": source = new MemoryStream(Compatibility.DecodeBase64(Base64!)); break;
+                case "Base64":
+                    byte[] decoded = Compatibility.DecodeBase64(Base64!);
+                    source = new MemoryStream(decoded, 0, decoded.Length, writable: false, publiclyVisible: true);
+                    break;
                 case "Url":
-                    using (var cancellation = new CancellationTokenSource(Timeout)) {
-                        using HttpResponseMessage response = Client.GetAsync(Url, cancellation.Token).GetAwaiter().GetResult();
-                        response.EnsureSuccessStatusCode();
-                        source = new MemoryStream(response.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult());
-                    }
+                    source = download.Read(Url, Timeout);
                     break;
             }
             if (source is null) throw new ArgumentException("An image source is required.");
@@ -236,6 +234,8 @@ public sealed class ConvertGoodImageCmdlet : PSCmdlet {
             if (ParameterSetName != "Stream") source?.Dispose();
         }
     }
+
+    protected override void StopProcessing() => download.Stop();
 
     private bool UsesDefaultPlacement() =>
         !UpdateCursor.IsPresent && !AutoScroll.IsPresent && !NoCursorMove.IsPresent && Header.Length == 0;

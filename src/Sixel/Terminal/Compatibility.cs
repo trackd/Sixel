@@ -322,28 +322,11 @@ public static partial class Compatibility {
         ArgumentNullException.ThrowIfNull(b64);
         var matches = Base64Image().EnumerateMatches(b64);
         ReadOnlySpan<char> source = b64.AsSpan(matches.MoveNext() ? matches.Current.Length : 0);
-        int characters = source.Length;
-        char last = characters > 0 ? source[^1] : '\0', previous = characters > 1 ? source[^2] : '\0';
-        if (source.IndexOfAny(" \t\r\n") >= 0) {
-            // MIME line breaks must not cause an oversized buffer followed by a full decoded copy.
-            characters = 0;
-            last = previous = '\0';
-            foreach (char value in source) {
-                if (value is ' ' or '\t' or '\r' or '\n') continue;
-                characters++;
-                previous = last;
-                last = value;
-            }
-        }
-        int capacity = characters / 4 * 3;
-        if (capacity > 0 && last == '=') {
-            capacity--;
-            if (previous == '=') capacity--;
-        }
-        byte[] result = capacity == 0 ? [] : new byte[capacity];
-        if (!Convert.TryFromBase64Chars(source, result, out int written))
+        if (!System.Buffers.Text.Base64.IsValid(source, out int decodedLength))
             throw new FormatException("The input is not a valid Base-64 string.");
-        if (written != result.Length) Array.Resize(ref result, written);
+        byte[] result = decodedLength == 0 ? [] : new byte[decodedLength];
+        if (!Convert.TryFromBase64Chars(source, result, out _))
+            throw new FormatException("The input is not a valid Base-64 string.");
         return result;
 #endif
     }

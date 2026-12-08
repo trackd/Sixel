@@ -35,14 +35,18 @@ internal sealed class GoodImageOptions {
 /// <summary>Builds Good Image Protocol output for ConvertTo-GoodImage and ConvertTo-Sixel.</summary>
 internal static class GoodImage {
     internal static (string Text, ImageSize Cells, Size Pixels) Encode(Stream source, GoodImageOptions options) {
-        byte[] original = ReadAll(source);
-        using var image = ImageBackend.Load(new MemoryStream(original));
-        return Encode(image, original, options);
+        ArraySegment<byte> original = ReadBuffer(source);
+        using var encoded = new MemoryStream(original.Array!, original.Offset, original.Count, writable: false);
+        using var image = ImageBackend.Load(encoded);
+        return EncodeRange(image, original, options);
     }
 
     /// <param name="original">The encoded source, sent unchanged when it is already a single-frame PNG
     /// that needs no local resizing; null to always re-encode.</param>
-    internal static (string Text, ImageSize Cells, Size Pixels) Encode(ImageBackend image, byte[]? original, GoodImageOptions options) {
+    internal static (string Text, ImageSize Cells, Size Pixels) Encode(ImageBackend image, byte[]? original, GoodImageOptions options) =>
+        EncodeRange(image, original is null ? (ArraySegment<byte>?)null : new ArraySegment<byte>(original), options);
+
+    private static (string Text, ImageSize Cells, Size Pixels) EncodeRange(ImageBackend image, ArraySegment<byte>? original, GoodImageOptions options) {
         GoodImageRender requested = options.Render;
         bool named = options.Name is not null;
         if (options.Name is not null) GoodImageProtocol.CheckName(options.Name);
@@ -76,9 +80,9 @@ internal static class GoodImage {
         }
         var pixels = new Size(image.Width, image.Height);
 
-        ArraySegment<byte> body = options.Format == GoodImageFormat.Png && !fitLocally && original is not null &&
-            IsPng(original) && image.FrameCount == 1
-            ? new ArraySegment<byte>(original)
+        ArraySegment<byte> body = options.Format == GoodImageFormat.Png && !fitLocally && original is { } originalBuffer &&
+            IsPng(originalBuffer) && image.FrameCount == 1
+            ? originalBuffer
             : options.Format is GoodImageFormat.Rgb or GoodImageFormat.Rgba
                 ? new ArraySegment<byte>(image.FrameBytes(0, options.Format == GoodImageFormat.Rgb ? 24 : 32))
                 : image.FramePngBuffer(0);
@@ -128,14 +132,25 @@ internal static class GoodImage {
         return text;
     }
 
-    internal static bool IsPng(byte[] data) =>
-        data.Length >= 8 && data[0] == 0x89 && data[1] == (byte)'P' && data[2] == (byte)'N' && data[3] == (byte)'G' &&
-        data[4] == 0x0D && data[5] == 0x0A && data[6] == 0x1A && data[7] == 0x0A;
+    internal static bool IsPng(byte[] data) => IsPng(new ArraySegment<byte>(data));
 
-    private static byte[] ReadAll(Stream source) {
+    private static bool IsPng(ArraySegment<byte> data) {
+        byte[] bytes = data.Array!;
+        int start = data.Offset;
+        return data.Count >= 8 && bytes[start] == 0x89 && bytes[start + 1] == (byte)'P' &&
+            bytes[start + 2] == (byte)'N' && bytes[start + 3] == (byte)'G' && bytes[start + 4] == 0x0D &&
+            bytes[start + 5] == 0x0A && bytes[start + 6] == 0x1A && bytes[start + 7] == 0x0A;
+    }
+
+    internal static ArraySegment<byte> ReadBuffer(Stream source) {
+        // Only bypass reads for the BCL type: subclasses may transform bytes in Read/CopyTo.
+        if (source.GetType() == typeof(MemoryStream) && ((MemoryStream)source).TryGetBuffer(out ArraySegment<byte> bytes)) {
+            source.Position = source.Length;
+            return bytes;
+        }
         if (source.CanSeek) source.Position = 0;
         using var buffer = new MemoryStream();
         source.CopyTo(buffer);
-        return buffer.ToArray();
+        return new ArraySegment<byte>(buffer.GetBuffer(), 0, checked((int)buffer.Length));
     }
 }

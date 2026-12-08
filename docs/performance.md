@@ -1,5 +1,43 @@
 # Encoding performance check — 2026-12-07
 
+## .NET 10 buffer and download follow-up — 2026-12-08
+
+Good Image Protocol now carries encoded inputs as buffer ranges. Exact, exposed `MemoryStream`
+inputs reuse their backing array, including nonzero offsets and excluding unused capacity.
+Other streams are copied into an owned buffer without a final `ToArray()` copy. Stream subclasses
+still run their read/copy behavior, and caller-owned streams remain open. Base64 inputs created
+by `ConvertTo-GoodImage` expose their decoded buffer to this path.
+
+Kitty and Good Image URL downloads request headers first and copy the response body once into
+a seekable buffer. Timeout and pipeline-stop cancellation cover headers and body. On net472,
+cancellation also disposes the HTTP response because framework HTTP streams can ignore a token
+while a body read is pending. PowerShell output remains on the pipeline thread. Core Base64
+decoding uses `Base64.IsValid` to calculate the exact decoded length instead of manual whitespace
+and padding counting; the net472 fallback remains unchanged.
+
+A dependency-free diagnostic compared six zlib settings across eight encoded/decoded image
+inputs, including three GIF frames. Every compressed result roundtripped to identical bytes.
+Representative output sizes in bytes:
+
+| RGBA input | Optimal (current) | Fastest | Level 1 RLE |
+|---|---:|---:|---:|
+| cog_xkcd.png | 645,025 | 1,090,559 | 2,783,217 |
+| nord-apple.jpg | 99,030 | 164,642 | 1,424,596 |
+| ricky.gif, frame 0 | 118,989 | 258,586 | 560,714 |
+
+Retain `CompressionLevel.Optimal`: faster settings increased transfer size substantially on
+the raw image samples. Timing samples were indicative diagnostics, not controlled BenchmarkDotNet
+measurements, and do not establish terminal rendering speed. The temporary evaluator and raw
+results are under `artifacts/net10-evaluation/`; no new dependency was added.
+
+Regression coverage includes exact passthrough PNG bytes, buffer identity/ranges, forward-only
+short reads, subclass behavior, headers/body cancellation, timeout, response disposal, subsequent
+records after errors, and public cmdlet stopping through stalled loopback HTTP responses.
+The full Release build passed 2,382 protocol tests and 102 Pester tests (two optional consumer
+checks skipped). The Windows PowerShell 5.1 compatibility suite passed 75 tests with the same
+two optional skips. These checks verify output and cancellation behavior; no new visual
+terminal-rendering verification was performed.
+
 This pass inspected Kitty framing, Sixel pixel/run encoding, GIF playback, inline images,
 Good Image Protocol and text fallbacks. Changes concentrate on two demonstrated Kitty allocation
 hotspots. Cursor handling, sizing, image quality and protocol controls are unchanged.

@@ -187,7 +187,7 @@ Accept wildcard characters: False
 
 ### -Timeout
 
-下载超时时间。默认值：15 秒。
+下载超时时间，包括响应头和完整响应正文。默认值：15 秒。停止管道会取消正在进行的下载。
 
 ```yaml
 Type: TimeSpan

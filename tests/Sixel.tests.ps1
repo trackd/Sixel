@@ -384,10 +384,39 @@ Describe 'Sixel Module ConvertTo-GoodImage Tests' {
         $sequences[1] | Should -BeExactly "$($esc)P!go=r,n=cog_test,c=6,r=3,z=3,a=5,L=2,s"
     }
 
-    It 'Passes a PNG through unchanged' {
-        $test = ConvertTo-GoodImage -Path $cog -Width 4 -Passthrough -NoCursorMove -Force -ErrorAction Stop
-        $body = ([string]$test).Split('!')[-1].TrimEnd($st.ToCharArray())
-        [Convert]::FromBase64String($body) | Should -Be ([IO.File]::ReadAllBytes($cog))
+    It 'Passes a PNG through unchanged from <SourceKind>' -ForEach @(
+        @{ SourceKind = 'Path' }
+        @{ SourceKind = 'OffsetStream' }
+        @{ SourceKind = 'Base64DataUri' }
+    ) {
+        $bytes = [IO.File]::ReadAllBytes($cog)
+        $source = $null
+        try {
+            $parameters = @{ Width = 4; Passthrough = $true; NoCursorMove = $true; Force = $true; ErrorAction = 'Stop' }
+            switch ($SourceKind) {
+                'Path' { $parameters.Path = $cog }
+                'OffsetStream' {
+                    $padded = [byte[]]::new($bytes.Length + 16)
+                    [Array]::Copy($bytes, 0, $padded, 7, $bytes.Length)
+                    $source = [IO.MemoryStream]::new($padded, 7, $bytes.Length, $false, $true)
+                    $source.Position = 5
+                    $parameters.Stream = $source
+                }
+                'Base64DataUri' {
+                    $parameters.Base64 = 'data:image/png;base64,' + [Convert]::ToBase64String($bytes, [Base64FormattingOptions]::InsertLineBreaks)
+                }
+            }
+            $test = ConvertTo-GoodImage @parameters
+            $body = ([string]$test).Split('!')[-1].TrimEnd($st.ToCharArray())
+            $body | Should -BeExactly ([Convert]::ToBase64String($bytes))
+            if ($source) {
+                $source.CanRead | Should -BeTrue
+                $source.Position | Should -Be $source.Length
+            }
+        }
+        finally {
+            if ($source) { $source.Dispose() }
+        }
     }
 
     It 'Sends raw RGBA with its pixel size' {
