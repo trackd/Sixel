@@ -55,8 +55,8 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           Write-Host "PowerShell $($PSVersionTable.PSVersion)"
-          if ($PSVersionTable.PSVersion -lt [version]'7.4') {
-              throw 'The build requires PowerShell 7.4 or newer.'
+          if ($PSVersionTable.PSVersion -lt [version]'7.6') {
+              throw 'The build requires PowerShell 7.6 or newer.'
           }
 
       - name: Build and test
@@ -109,7 +109,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $env:PSModulePath = (Join-Path $PWD '.tools' 'Modules') + [IO.Path]::PathSeparator + $env:PSModulePath
-          Import-Module Microsoft.PowerShell.PSResourceGet -RequiredVersion 1.2.0
+          Import-Module Microsoft.PowerShell.PSResourceGet -MinimumVersion 1.2.0
           New-Item -Path ./artifacts -ItemType Directory -Force | Out-Null
           Compress-PSResource -Path ./output -DestinationPath ./artifacts
 

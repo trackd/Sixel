@@ -46,6 +46,7 @@
             ProjectUri   = 'https://github.com/trackd/Sixel'
             # Prerelease   = 'prerelease01'
             ReleaseNotes = @'
+            0.8.0 - update to .NET 10.0, Kitty improvements, GoodImage support.
             0.7.2 - update libraries, add chinese help documentation.
             0.7.1 - bugfix httpclient reuse, better support to cancel gif playback from pipeline.
             0.7.0 - new Braille protocol support, improved terminal detection, and library updates.

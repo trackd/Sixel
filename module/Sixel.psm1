@@ -7,9 +7,12 @@ $moduleName = [Path]::GetFileNameWithoutExtension($PSCommandPath)
 $isReload = $true
 
 if ($IsCoreClr) {
+    if ($PSVersionTable.PSVersion -lt [version]'7.6') {
+        throw 'Sixel requires PowerShell 7.6 or newer on Core (.NET 10), or Windows PowerShell 5.1.'
+    }
     if (-not ('Sixel.Shared.LoadContext' -as [type])) {
         $isReload = $false
-        Add-Type -Path ([Path]::Combine($PSScriptRoot, 'lib', 'net8.0', "$moduleName.Shared.dll"))
+        Add-Type -Path ([Path]::Combine($PSScriptRoot, 'lib', 'net10.0', "$moduleName.Shared.dll"))
     }
 
     $mainModule = [Sixel.Shared.LoadContext]::Initialize()

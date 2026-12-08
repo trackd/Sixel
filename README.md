@@ -17,7 +17,7 @@ Install-PSResource Sixel
 
 ## Requirements
 
-This module supports Powershell version 5.1 & 7.4.  
+This module supports Windows PowerShell 5.1 and PowerShell 7.6 or newer (.NET 10).
 
 Both engines support static Sixel, Kitty, and inline images. Windows PowerShell
 also supports GIF frames through `ConvertTo-SixelGif` and `ConvertTo-Kitty -Animate`.

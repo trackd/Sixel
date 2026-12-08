@@ -130,7 +130,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $env:PSModulePath = (Join-Path $PWD '.tools' 'Modules') + [IO.Path]::PathSeparator + $env:PSModulePath
-          Import-Module Microsoft.PowerShell.PSResourceGet -RequiredVersion 1.2.0
+          Import-Module Microsoft.PowerShell.PSResourceGet -MinimumVersion 1.2.0
           Publish-PSResource -NupkgPath $env:PACKAGE_PATH -Repository PSGallery -ApiKey $env:PSGALLERY_API_KEY
 
       - name: Create GitHub release

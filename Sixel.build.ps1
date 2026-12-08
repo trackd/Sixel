@@ -1,5 +1,5 @@
 #! /usr/bin/pwsh
-#Requires -Version 7.4 -Module InvokeBuild
+#Requires -Version 7.6 -Module InvokeBuild
 param(
     [string]$Configuration = 'Release',
     [switch]$SkipHelp,
@@ -21,7 +21,7 @@ $script:folders = @{
     CsprojPath       = Join-Path $PSScriptRoot 'src' $modulename "$modulename.csproj"
 }
 
-# build.ps1 installs and imports the pinned dependencies; this task only proves they load.
+# build.ps1 restores and imports the build dependencies; this task only proves they load.
 task Bootstrap {}
 
 task Reset {
