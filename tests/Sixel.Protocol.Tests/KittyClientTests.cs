@@ -249,7 +249,11 @@ public sealed class KittyClientTests {
             Assert.False(handle.IsInvalid);
             Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(handle));
             byte[] bytes = new byte[3];
-            Assert.Equal((nint)3, MacRead(handle, bytes, 3));
+            // Darwin shared-memory descriptors support mapped I/O, not read(2).
+            IntPtr address = MacMap(IntPtr.Zero, 3, 1, 1, handle, 0);
+            Assert.NotEqual(new IntPtr(-1), address);
+            try { Marshal.Copy(address, bytes, 0, bytes.Length); }
+            finally { Assert.Equal(0, MacUnmap(address, 3)); }
             Assert.Equal(new byte[] { 17, 29, 41 }, bytes);
         }
     }
@@ -257,8 +261,10 @@ public sealed class KittyClientTests {
 #pragma warning disable SYSLIB1054, CA2101
     [DllImport("/usr/lib/libSystem.B.dylib", EntryPoint = "shm_open", SetLastError = true)]
     private static extern int MacOpenReadOnly(string name, int flags);
-    [DllImport("/usr/lib/libSystem.B.dylib", EntryPoint = "read", SetLastError = true)]
-    private static extern nint MacRead(Microsoft.Win32.SafeHandles.SafeFileHandle handle, [Out] byte[] bytes, nuint count);
+    [DllImport("/usr/lib/libSystem.B.dylib", EntryPoint = "mmap", SetLastError = true)]
+    private static extern IntPtr MacMap(IntPtr address, nuint length, int protection, int flags, Microsoft.Win32.SafeHandles.SafeFileHandle handle, long offset);
+    [DllImport("/usr/lib/libSystem.B.dylib", EntryPoint = "munmap")]
+    private static extern int MacUnmap(IntPtr address, nuint length);
 #pragma warning restore SYSLIB1054, CA2101
 
     [Fact]
