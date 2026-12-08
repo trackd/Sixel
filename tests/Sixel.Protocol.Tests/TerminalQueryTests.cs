@@ -11,7 +11,7 @@ public sealed class TerminalQueryTests : IDisposable {
     private readonly Func<IQueryTransport> originalFactory = Compatibility.CreateQueryTransport;
 
     public TerminalQueryTests() {
-        foreach (string name in new[] { "_cellSize", "_terminalInfo", "_terminalSupportsKitty", "_terminalSupportsSixel", "_terminalSupportsGoodImageProtocol", "_lastWindowWidth", "_lastWindowHeight", "_runtimeProbeAttempted", "_terminalIdentity", "_kittyFeatureReplies" }) {
+        foreach (string name in new[] { "_cellSize", "_terminalInfo", "_terminalSupportsKitty", "_terminalSupportsSixel", "_terminalSupportsGoodImageProtocol", "_lastWindowWidth", "_lastWindowHeight", "_runtimeProbeAttempted", "_runtimeProbeCompleted", "_terminalIdentity", "_kittyFeatureReplies" }) {
             FieldInfo field = typeof(Compatibility).GetField(name, BindingFlags.Static | BindingFlags.NonPublic)!;
             saved.Add(field, field.GetValue(null));
             field.SetValue(null, null);

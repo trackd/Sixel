@@ -117,9 +117,17 @@ public sealed class ProtocolTests : IDisposable {
             using var nonSeekable = new NonSeekableStream(input);
             (ImageSize Size, string Data) output = ConvertTo.ConsoleImage(protocol, nonSeekable, 256, 0, 0, true);
             Assert.True(output.Size.Width == 4 && output.Size.Height == 2, "Natural output metadata");
-            Assert.True(output.Data.StartsWith(ImagePlacement.Begin(2), StringComparison.Ordinal), "Reserve rows before rendering");
-            Assert.True(!ImagePlacement.Begin(2).Contains('\r'), "Reserving rows keeps the cursor column");
-            Assert.True(output.Data.EndsWith(ImagePlacement.End(2), StringComparison.Ordinal), "Leave cursor below image at column one");
+            string start = protocol switch {
+                ImageProtocol.Sixel => "\x1bP",
+                ImageProtocol.KittyGraphicsProtocol => "\x1b_G",
+                _ => "\x1b]1337;"
+            };
+            Assert.StartsWith(start, output.Data, StringComparison.Ordinal);
+            Assert.EndsWith(protocol == ImageProtocol.InlineImageProtocol ? "\a" : "\x1b\\", output.Data, StringComparison.Ordinal);
+            Assert.DoesNotContain("\u001b7", output.Data, StringComparison.Ordinal);
+            Assert.DoesNotContain("\u001b8", output.Data, StringComparison.Ordinal);
+            Assert.DoesNotContain("\x1b[?80", output.Data);
+            Assert.DoesNotContain("\x1b[?8452", output.Data);
             if (protocol == ImageProtocol.InlineImageProtocol) {
                 Match match = Patterns.Inline().Match(output.Data);
                 Assert.True(match.Success, "Inline OSC must end with BEL");

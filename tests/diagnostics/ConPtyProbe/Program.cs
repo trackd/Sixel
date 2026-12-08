@@ -17,7 +17,7 @@ if (args.Length > 0 && args[0] == "child") {
     IntPtr childOutput = Native.CreateFileW("CONOUT$", 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
     Native.SetStdHandle(-10, childInput);
     Native.SetStdHandle(-11, childOutput);
-    if (args.Length > 2 && args[2] == "shell") {
+    if (args.Length > 2 && args[2] is "shell" or "format") {
         Native.SetHandleInformation(childInput, 1, 1);
         Native.SetHandleInformation(childOutput, 1, 1);
         var shellStartup = new Native.StartupInfoEx();
@@ -25,7 +25,9 @@ if (args.Length > 0 && args[0] == "child") {
         shellStartup.Info.Flags = 0x100;
         shellStartup.Info.Input = childInput;
         shellStartup.Info.Output = shellStartup.Info.Error = childOutput;
-        string shellCommand = "pwsh.exe -NoLogo -NoProfile -NoExit -File \"" + Path.GetFullPath("tests/diagnostics/ConPtyProbe/AutoImport.ps1") +
+        bool formatting = args[2] == "format";
+        string fixture = formatting ? "tests/fixtures/ImageDisplay.ps1" : "tests/diagnostics/ConPtyProbe/AutoImport.ps1";
+        string shellCommand = "pwsh.exe -NoLogo -NoProfile " + (formatting ? "" : "-NoExit ") + "-File \"" + Path.GetFullPath(fixture) +
             "\" -ResultPath \"" + args[1] + "\"" + (args.Length > 3 && args[3] == "setin" ? " -ReplaceConsoleInput" : "");
         if (!Native.CreateProcessW(null, new StringBuilder(shellCommand), IntPtr.Zero, IntPtr.Zero, true, 0,
             IntPtr.Zero, null, ref shellStartup, out var shell)) throw new System.ComponentModel.Win32Exception();

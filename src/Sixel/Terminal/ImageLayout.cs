@@ -29,23 +29,30 @@ internal readonly struct ImageLayout {
         ValidateCell(cell);
         if (width <= 0 || height <= 0)
             throw new ArgumentOutOfRangeException(nameof(width), "Image dimensions must be positive.");
+        if (columns < 0 || rows < 0)
+            throw new ArgumentOutOfRangeException(nameof(columns), "Cell bounds cannot be negative; zero means unconstrained.");
 
-        double maxWidth = columns > 0 ? checked(columns * cell.PixelWidth) : double.PositiveInfinity;
-        double maxHeight = rows > 0 ? checked(rows * cell.PixelHeight) : double.PositiveInfinity;
+        long maxWidth = columns > 0 ? checked(columns * cell.PixelWidth) : 0;
+        long maxHeight = rows > 0 ? checked(rows * cell.PixelHeight) : 0;
         if (sixel && rows > 0) {
-            maxHeight = Math.Floor(maxHeight / 6) * 6;
+            maxHeight = maxHeight / 6 * 6;
             if (maxHeight < 6)
                 throw new ArgumentOutOfRangeException(nameof(rows), "The height must accommodate at least one sixel band (6 pixels).");
         }
 
-        double scale = Math.Min(maxWidth / width, maxHeight / height);
-        if (double.IsPositiveInfinity(scale))
-            scale = 1;
-
-        // Round once in pixel space. Never turn a rounded cell count back into
-        // a larger sixel raster, which can exceed the requested row budget.
-        int pixelWidth = Math.Max(1, checked((int)Math.Floor(width * scale)));
-        int pixelHeight = Math.Max(1, checked((int)Math.Floor(height * scale)));
+        // Compare rational scales exactly, then divide only the unconstrained axis.
+        // Floating-point multiplication could shrink the limiting axis by one pixel
+        // (e.g. 13 * (63 / 13.0) floors to 62). Products fit Int64 because each
+        // dimension/budget is bounded by Int32 above.
+        int pixelWidth = width, pixelHeight = height;
+        if (columns > 0 && (rows == 0 || maxWidth * height <= maxHeight * width)) {
+            pixelWidth = checked((int)maxWidth);
+            pixelHeight = checked((int)Math.Max(1, height * maxWidth / width));
+        }
+        else if (rows > 0) {
+            pixelHeight = checked((int)maxHeight);
+            pixelWidth = checked((int)Math.Max(1, width * maxHeight / height));
+        }
         var pixels = new Size(pixelWidth, pixelHeight);
         return new ImageLayout(pixels, Measure(pixelWidth, pixelHeight, cell, sixel));
     }

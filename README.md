@@ -37,9 +37,38 @@ There is an example sixel file in the ./assets folder that can be used for testi
 Invoke-RestMethod https://raw.githubusercontent.com/trackd/Sixel/refs/heads/main/assets/chibi.six
 ```
 
+## Using Sixel from another module
+
+Image converters return strings with size metadata. Assignment, string casts,
+pipeline consumers, and `Set-Content -NoNewline` receive the unwrapped protocol
+content. TextMate and Fullscreen can place that content using their own renderer.
+
+For default PowerShell 7 display, an image format view reserves space and positions
+the cursor after the image. This happens at formatting time, without terminal
+queries or mode changes. Redirected output and images that do not fit the current
+viewport use the original payload and the protocol's native scrolling behavior.
+`Out-String` and `Out-File` invoke formatting; use a string cast or `Set-Content`
+when saving the original protocol content. Explicit cursor controls, raw commands,
+uploads, Kitty references, tmux passthrough and Unicode placeholders retain their
+own behavior and are not given automatic display placement.
+Windows PowerShell 5.1 retains native string display because its custom formatter
+can split image escape sequences as if they were printable text.
+
+`Width` and `Height` report the output footprint in cells, using the cell metrics
+available during conversion. Sixel height conservatively includes its final
+six-pixel band; the visible painted area can be smaller. Pixel sizing uses exact
+integer ratios to fit the requested bounds. A terminal probe measures cell size;
+`[Sixel.Terminal.Compatibility]::SetCellSize(width, height)` supplies it when a
+parent renderer owns terminal input. With no measurement, the fallback is 10x20
+pixels per cell. After a viewport change, an eligible standalone conversion can
+refresh a previously completed probe. After a font change that keeps the same
+cell grid, explicitly refresh while owning input. A parent renderer can instead
+supply updated metrics before converting. A fallback
+cannot guarantee the physical footprint in a terminal with different cell sizes.
+
 ## Kitty preview
 
-`ConvertTo-Kitty` provides a separate preview of the full Kitty wire protocol,
+`ConvertTo-Kitty` provides a separate preview of the Kitty wire protocol,
 including native GIF animation (plus APNG/WebP on PowerShell 7), placements, deletion,
 composition, and Unicode placeholders. Explicit client APIs provide reply parsing,
 disposable local transfers, and cleanup of session-owned images.
@@ -50,6 +79,8 @@ ConvertTo-Kitty ./assets/cog.png -Width 20 -ImageId 42
 ```
 
 See `Get-Help ConvertTo-Kitty -Full` for parameters and examples.
+See the [Kitty guide](docs/kitty-preview.md) and [active terminal compatibility results](docs/terminal-compatibility.md)
+for query contracts, resource ownership and measured terminal limitations.
 
 ## Good Image Protocol preview
 

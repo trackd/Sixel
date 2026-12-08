@@ -30,10 +30,6 @@ internal sealed class GoodImageOptions {
     internal bool RequestStatus { get; set; }
     /// <summary>Raw headers appended to the last operation; later headers override earlier ones.</summary>
     internal string[] Headers { get; set; } = [];
-    /// <summary>Reserve rows and leave the cursor below the image at column 1, like the other protocols.</summary>
-    internal bool Place { get; set; } = true;
-    /// <summary>Page height in rows; 0 when unknown. Read from the console by default.</summary>
-    internal int ViewportHeight { get; set; } = ImagePlacement.GetViewportHeight();
 }
 
 /// <summary>Builds Good Image Protocol output for ConvertTo-GoodImage and ConvertTo-Sixel.</summary>
@@ -65,11 +61,7 @@ internal static class GoodImage {
         }
 
         bool display = options.Action == GoodImageAction.Display;
-        bool place = display && options.Place && !requested.UpdateCursor;
         ImageLayout layout = ImageLayout.Calculate(sourceWidth, sourceHeight, options.Width, options.Height, options.Cell, sixel: false);
-        // Contour clamps r to the page and fits into what is left, so a placed image fits the page up front.
-        if (place && options.ViewportHeight > 0 && layout.Cells.Height > options.ViewportHeight)
-            layout = ImageLayout.Calculate(sourceWidth, sourceHeight, options.Width, options.ViewportHeight, options.Cell, sixel: false);
         ImageSize cells = layout.Cells;
 
         // Fit is done here, exactly, padded to whole cells. Any other policy, a crop or passthrough
@@ -81,19 +73,18 @@ internal static class GoodImage {
         }
         else if (requested.Resize != GoodImageResize.ResizeToFit) {
             cells = new ImageSize(options.Width > 0 ? options.Width : cells.Width, options.Height > 0 ? options.Height : cells.Height);
-            if (place && options.ViewportHeight > 0)
-                cells = new ImageSize(cells.Width, Math.Min(cells.Height, options.ViewportHeight));
         }
         var pixels = new Size(image.Width, image.Height);
 
-        byte[] body = options.Format == GoodImageFormat.Png && !fitLocally && original is not null &&
+        ArraySegment<byte> body = options.Format == GoodImageFormat.Png && !fitLocally && original is not null &&
             IsPng(original) && image.FrameCount == 1
-            ? original
-            : image.FrameBytes(0, options.Format switch { GoodImageFormat.Rgb => 24, GoodImageFormat.Rgba => 32, _ => 100 });
+            ? new ArraySegment<byte>(original)
+            : options.Format is GoodImageFormat.Rgb or GoodImageFormat.Rgba
+                ? new ArraySegment<byte>(image.FrameBytes(0, options.Format == GoodImageFormat.Rgb ? 24 : 32))
+                : image.FramePngBuffer(0);
         bool raw = options.Format is GoodImageFormat.Rgb or GoodImageFormat.Rgba;
         int rawWidth = raw ? pixels.Width : 0, rawHeight = raw ? pixels.Height : 0;
 
-        bool tall = place && options.ViewportHeight > 0 && cells.Height >= options.ViewportHeight;
         var render = new GoodImageRender {
             Columns = cells.Width,
             Rows = cells.Height,
@@ -101,49 +92,41 @@ internal static class GoodImage {
             Resize = requested.Resize,
             Layer = requested.Layer,
             Crop = requested.Crop,
-            // An image as tall as the page scrolls it and leaves the cursor below.
-            UpdateCursor = requested.UpdateCursor || tall,
-            AutoScroll = requested.AutoScroll || tall,
+            UpdateCursor = requested.UpdateCursor,
+            AutoScroll = requested.AutoScroll,
         };
 
         string text;
         if (!named) {
-            text = GoodImageProtocol.Oneshot(body, render, options.Format, rawWidth, rawHeight, options.RequestStatus, options.Headers);
+            text = GoodImageProtocol.OneshotRange(body, render, options.Format, rawWidth, rawHeight, options.RequestStatus, options.Headers);
         }
         else if (!display) {
-            text = GoodImageProtocol.Upload(options.Name!, body, options.Format, rawWidth, rawHeight, options.RequestStatus, options.Headers);
+            text = GoodImageProtocol.UploadRange(options.Name!, body, options.Format, rawWidth, rawHeight, options.RequestStatus, options.Headers);
         }
         else {
-            text = GoodImageProtocol.Upload(options.Name!, body, options.Format, rawWidth, rawHeight, options.RequestStatus) +
+            text = GoodImageProtocol.UploadRange(options.Name!, body, options.Format, rawWidth, rawHeight, options.RequestStatus) +
                 GoodImageProtocol.Render(options.Name!, render, options.RequestStatus, options.Headers);
         }
-        return (place ? Place(text, cells.Height, tall) : text, cells, pixels);
+        return (text, cells, pixels);
     }
 
-    /// <summary>o=r for an image uploaded earlier. Placement needs the row count, so it applies only with Height.</summary>
+    /// <summary>o=r for an image uploaded earlier, without terminal placement wrappers.</summary>
     internal static string Render(GoodImageOptions options) {
         if (options.Name is null) throw new ArgumentException("Rendering by name needs -Name.");
         GoodImageRender requested = options.Render;
-        bool place = options.Place && !requested.UpdateCursor && options.Height > 0;
-        int rows = place && options.ViewportHeight > 0 ? Math.Min(options.Height, options.ViewportHeight) : options.Height;
-        bool tall = place && options.ViewportHeight > 0 && rows >= options.ViewportHeight;
         var render = new GoodImageRender {
             Columns = options.Width,
-            Rows = rows,
+            Rows = options.Height,
             Alignment = requested.Alignment,
             Resize = requested.Resize,
             Layer = requested.Layer,
             Crop = requested.Crop,
-            UpdateCursor = requested.UpdateCursor || tall,
-            AutoScroll = requested.AutoScroll || tall,
+            UpdateCursor = requested.UpdateCursor,
+            AutoScroll = requested.AutoScroll,
         };
         string text = GoodImageProtocol.Render(options.Name, render, options.RequestStatus, options.Headers);
-        return place ? Place(text, rows, tall) : text;
+        return text;
     }
-
-    /// <summary>Like ImagePlacement.Wrap, but a page-tall image has already scrolled and moved the cursor (l,u).</summary>
-    private static string Place(string sequence, int rows, bool tall) =>
-        tall ? sequence + "\r" : ImagePlacement.Begin(rows) + sequence + ImagePlacement.End(rows);
 
     internal static bool IsPng(byte[] data) =>
         data.Length >= 8 && data[0] == 0x89 && data[1] == (byte)'P' && data[2] == (byte)'N' && data[3] == (byte)'G' &&

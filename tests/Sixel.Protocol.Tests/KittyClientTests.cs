@@ -9,6 +9,57 @@ namespace Sixel.Protocol.Tests;
 
 public sealed class KittyClientTests {
     [Theory]
+    [InlineData(8, 1)]
+    [InlineData(16, 2)]
+    public void IndexedFormatsValidatePixelLengthsAndRejectFrames(int format, int bytesPerPixel) {
+        byte[] pixels = Enumerable.Range(0, 6 * bytesPerPixel).Select(value => (byte)value).ToArray();
+        string packet = KittyProtocol.Encode(["a=T", $"f={format}", "s=2", "v=3"], pixels);
+        Assert.StartsWith($"\u001b_Ga=T,f={format},s=2,v=3,", packet);
+        Assert.Contains(Convert.ToBase64String(pixels), packet);
+        Assert.Throws<ArgumentException>(() => KittyProtocol.Encode(["a=T", $"f={format}", "s=2", "v=3"], pixels[..^1]));
+        Assert.Throws<ArgumentException>(() => KittyProtocol.Encode(["a=T", $"f={format}", "s=2", "v=3"], [.. pixels, 0]));
+        Assert.Throws<ArgumentException>(() => KittyProtocol.Encode(["a=f", "i=42", $"f={format}", "s=2", "v=3"], pixels));
+    }
+
+    [Theory]
+    [InlineData("I=42")]
+    [InlineData("i=42,I=42")]
+    [InlineData("i=0")]
+    [InlineData("i=4294967296")]
+    public void QueriesRequireOneValidImageId(string ids) {
+        string[] controls = ["a=q", .. ids.Split(',')];
+        Assert.Throws<ArgumentException>(() => KittyProtocol.Encode([.. controls, "f=24", "s=1", "v=1"], [0, 0, 0]));
+        Assert.Throws<ArgumentException>(() => KittyProtocol.Encode(controls.Append("e=p")));
+    }
+
+    [Fact]
+    public void SessionFeatureQueriesCorrelateWithoutPlacementOrOwnership() {
+        var written = new List<string>();
+        using (var session = new KittySession(written.Add, (request, _) => {
+            Assert.Contains("a=q,i=42,e=p,p=1,q=0", request);
+            return "\u001b_Gi=42,e=p;OK\u001b\\";
+        })) {
+            KittyResponse reply = session.Execute(["a=q", "i=42", "e=p", "p=1"]);
+            Assert.Equal('p', reply.FeatureAction);
+            Assert.Empty(reply.FeatureKeys);
+            Assert.Empty(session.OwnedImageIds);
+        }
+        Assert.Empty(written);
+    }
+
+    [Fact]
+    public void SessionRejectsFeatureReplyForAnotherAction() {
+        using var session = new KittySession(_ => { }, (_, _) => "\u001b_Gi=42,e=f;OK\u001b\\");
+        Assert.Throws<IOException>(() => session.Execute(["a=q", "i=42", "e=p"]));
+    }
+
+    [Theory]
+    [InlineData("-1")]
+    [InlineData("3")]
+    public void FeatureQueriesRejectInvalidQuietValues(string quiet) =>
+        Assert.Throws<ArgumentException>(() => KittyProtocol.Encode(["a=q", "i=42", "e=p", "q=" + quiet]));
+
+    [Theory]
     [InlineData(4)]
     [InlineData(84)]
     [InlineData(680)]

@@ -54,6 +54,9 @@ ConvertTo-Kitty -Reference <String> [-Medium <String>] [-Action <String>] [-Form
 Windows PowerShell 5.1 uses System.Drawing for BMP, GIF, JPEG, PNG, and TIFF input,
 including GIF animation. PowerShell 7 retains ImageSharp and its additional codecs.
 The Kitty wire controls, raw RGB/RGBA output, and PNG output are available on both engines.
+Raw indexed formats (`f=8` palette indices and `f=16` index/alpha pairs, Kitty 0.50+)
+are available through Command/Payload and KittyProtocol; decoded-image Format remains Png/Rgb/Rgba.
+Indexed transfers validate one or two bytes per pixel respectively and cannot load animation frames.
 
 A separate preview encoder for the Kitty graphics protocol. ConvertTo-Sixel and its existing Kitty path are unchanged.
 Returns the image/control sequence as a string. The first eligible cmdlet execution
@@ -62,13 +65,24 @@ Import, discovery, completion, and passive getters do not probe.
 The receiving terminal determines which protocol features it implements.
 
 Feature checks use [Sixel.Terminal.Compatibility]::GetKittyCapabilities(). The probe also sends
-feature queries (a=q,i=<id>,e=<action>, as Contour implements them) for placements (crop x/y/w/h,
+feature queries (a=q,i=<id>,e=<action>, standardized in Kitty 0.50) for placements (crop x/y/w/h,
 Unicode placeholders U, relative placements P/Q/H/V), transmission, animation (a and f) and frame
 composition (c). When the terminal answers with e=<action>, the keys it echoes decide
 SourceRectangle, UnicodePlaceholders, RelativePlacements, Animation and FrameComposition, overriding
 the terminal/version table; Evidence lists the replies used. A terminal that ignores e or answers
 without e= keeps the table's values. Unknown features need Force, except source rectangles, image
 numbers and file transfer, which are refused only when known to be unsupported.
+Echoed values must match the requested value. Automatic animation additionally requires frame
+overwrite (`X=1`); the probe asks about that mode separately from animation action support.
+A separate one-pixel indexed-format query supplies IndexedColor evidence.
+
+Terminal identity cannot establish access to a client-local file or shared-memory object, especially
+over SSH. FileTransfer and SharedMemory therefore remain Unknown without resource evidence.
+Applications owning terminal I/O can use KittySession.ExecuteTransfer with `a=q,i=<id>` and the
+appropriate format/dimensions to check a real resource, or execute the actual upload and inspect
+its acknowledgement. Resources must stay alive through the reply. A query does not acquire image
+ownership. KittySession.Execute also accepts payload-free feature queries and returns FeatureAction
+and FeatureKeys; an ordinary reply without e is not evidence that the requested extension works.
 
 Decoded images are resized in pixel space with aspect ratio preserved and no transparent cell padding.
 Native placement uses exact pixel dimensions, avoiding rounding a partial cell into a larger raster.
@@ -116,6 +130,8 @@ ConvertTo-Kitty ./assets/cog.png -ImageId 42 -Width 20 -UnicodePlaceholder -Tmux
 ```
 
 Requires terminal placeholder support and tmux passthrough configuration.
+The output transport must preserve Unicode (UTF-8 for terminal byte streams).
+Sixel returns a string and does not change the caller's console encoding.
 
 ## PARAMETERS
 

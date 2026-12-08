@@ -81,16 +81,67 @@ $inlineAnimationRejected = $false
 $gifStream = New-Object IO.MemoryStream (,$gifBytes)
 try {
     $animated = ConvertTo-Kitty -Stream $gifStream -Animate -ImageId 9 -Format Rgba -CellWidth 1 -CellHeight 1 -Force -ErrorAction Stop
+    $animatedPng = ConvertTo-Kitty -Stream $gifStream -ImageId 9 -Animate -Format Png -Compress -CellWidth 1 -CellHeight 1 -Force -ErrorAction Stop
     $gifStream.Position = 0
     try { $null = ConvertTo-Sixel -Stream $gifStream -Protocol InlineImageProtocol -Force -ErrorAction Stop }
     catch { $inlineAnimationRejected = $_.Exception.Message -like '*inline animation requires PowerShell 7*' }
 }
 finally { $gifStream.Dispose() }
+$pngAnimationFrames = @(
+    $pngPackets = [regex]::Matches([string]$animatedPng, [char]27 + '_G(?<header>[^;]*);(?<payload>[^' + [char]27 + ']*)' + [char]27 + '\\')
+    foreach ($packet in $pngPackets) {
+        $compressed = [Convert]::FromBase64String($packet.Groups['payload'].Value)
+        $deflate = [IO.MemoryStream]::new($compressed, 2, $compressed.Length - 6, $false)
+        $inflater = [IO.Compression.DeflateStream]::new($deflate, [IO.Compression.CompressionMode]::Decompress)
+        $pngFrame = [IO.MemoryStream]::new()
+        try {
+            $inflater.CopyTo($pngFrame)
+            $pngFrame.Position = 0
+            $decodedFrame = [Drawing.Image]::FromStream($pngFrame)
+            try {
+                $pixel = $decodedFrame.GetPixel(0, 0)
+                [pscustomobject]@{
+                    Pixel = @($pixel.R, $pixel.G, $pixel.B)
+                    Width = $decodedFrame.Width
+                    Height = $decodedFrame.Height
+                    Length = $pngFrame.Length
+                    ReportedLength = [int]([regex]::Match($packet.Groups['header'].Value, '(?:^|,)S=(\d+)').Groups[1].Value)
+                }
+            }
+            finally { $decodedFrame.Dispose() }
+        }
+        finally { $pngFrame.Dispose(); $inflater.Dispose(); $deflate.Dispose() }
+    }
+)
 $invalidFailed = $false
 $invalidStream = [IO.MemoryStream]::new([byte[]]@(1, 2, 3))
 try { $null = ConvertTo-Kitty -Stream $invalidStream -Force -ErrorAction Stop }
 catch { $invalidFailed = $true }
 finally { $invalidStream.Dispose() }
+
+$textMethod = [Sixel.Terminal.Compatibility].Assembly.GetType('Sixel.Terminal.ImageBackend').GetMethod('TextImage', [Reflection.BindingFlags]'Static,NonPublic')
+$oneCell = [Sixel.Terminal.Models.ImageSize]::new(1, 1)
+$brailleDots = @(
+    for ($index = 0; $index -lt 8; $index++) {
+        $dotBitmap = [Drawing.Bitmap]::new(2, 4)
+        try {
+            $dotBitmap.SetPixel([int][Math]::Floor($index / 4), $index % 4, [Drawing.Color]::Red)
+            [string]$textMethod.Invoke($null, [object[]]@($dotBitmap, $oneCell, $true))
+        }
+        finally { $dotBitmap.Dispose() }
+    }
+)
+$blockCells = @(
+    foreach ($caseIndex in 0..3) {
+        $blockBitmap = [Drawing.Bitmap]::new(1, 2)
+        try {
+            if ($caseIndex -eq 0 -or $caseIndex -eq 1) { $blockBitmap.SetPixel(0, 0, [Drawing.Color]::Red) }
+            if ($caseIndex -eq 0 -or $caseIndex -eq 2) { $blockBitmap.SetPixel(0, 1, [Drawing.Color]::Blue) }
+            [string]$textMethod.Invoke($null, [object[]]@($blockBitmap, $oneCell, $false))
+        }
+        finally { $blockBitmap.Dispose() }
+    }
+)
 
 $result = [ordered]@{
     Engine = $PSVersionTable.PSVersion.Major
@@ -99,6 +150,8 @@ $result = [ordered]@{
     StreamOpen = $streamOpen
     Blocks = [string]$blocks
     Braille = [string]$braille
+    BrailleDots = $brailleDots
+    BlockCells = $blockCells
     Sixel = [string]$sixel
     Quantized = [string]$quantized
     SixelSize = @($sixel.Width, $sixel.Height)
@@ -111,6 +164,7 @@ $result = [ordered]@{
     GifFrames = $gif.FrameCount
     GifDelay = $gif.Delay
     Animated = [string]$animated
+    PngAnimationFrames = $pngAnimationFrames
     InlineAnimationRejected = $inlineAnimationRejected
     InvalidFailed = $invalidFailed
 }

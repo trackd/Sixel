@@ -22,7 +22,6 @@ internal sealed class KittyImageOptions {
     internal int ChunkSize { get; set; } = 4096;
     internal bool Placeholder { get; set; }
     internal bool NoCursorMove { get; set; }
-    internal bool ExplicitCursorMove { get; set; }
     internal char Action { get; set; } = 'T';
     internal int Quiet { get; set; } = 2;
     internal CellSize Cell { get; set; } = new() { PixelWidth = 10, PixelHeight = 20 };
@@ -46,9 +45,7 @@ internal static class KittyImage {
         if (options.ImageNumber != 0) controls.Add(Number('I', options.ImageNumber));
         if (options.PlacementId != 0) controls.Add(Number('p', options.PlacementId));
         if (options.Compress) controls.Add("o=z");
-        bool explicitCursor = options.ExplicitCursorMove && options.Action == 'T' &&
-            !options.Placeholder && !options.NoCursorMove && options.Control.Length == 0;
-        if (options.NoCursorMove || explicitCursor) controls.Add("C=1");
+        if (options.NoCursorMove) controls.Add("C=1");
         // Native pixel placement avoids stretching the last partial cell. c/r are
         // only required for a virtual placement, which preserves aspect ratio.
         if (options.Placeholder) {
@@ -73,14 +70,8 @@ internal static class KittyImage {
         }
         if (options.Placeholder)
             result.Write(KittyPlaceholder.Encode(options.ImageId, options.PlacementId, layout.Cells.Width, layout.Cells.Height));
-        if (explicitCursor)
-            result.Write(CursorRows(layout.Cells.Height));
         return (result.ToString(), layout.Cells, layout.Pixels);
     }
-
-    // ConPTY cannot observe cursor movement performed inside a graphics APC.
-    // Leave the cursor on the last image row; PowerShell supplies the final newline.
-    internal static string CursorRows(int rows) => string.Concat(Enumerable.Repeat("\r\n", Math.Max(0, rows - 1))) + "\r";
 
     private static int AnimationDelay(ImageBackend image, int index) {
         int delay = image.FrameDelay(index);
@@ -88,6 +79,10 @@ internal static class KittyImage {
     }
 
     private static void WriteFrame(TextWriter writer, ImageBackend image, int index, List<string> controls, KittyImageOptions options) {
+        if (options.Format == 100) {
+            KittyProtocol.WriteRange(writer, controls, image.FramePngBuffer(index), options.Tmux, options.ChunkSize);
+            return;
+        }
         byte[] data = image.FrameBytes(index, options.Format);
         if (options.Format != 100) {
             controls.Add(Number('s', image.Width));

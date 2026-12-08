@@ -20,50 +20,57 @@ public static class Braille {
         int width = frame.Width;
         int height = frame.Height;
 
-        for (int y = 0; y < height; y += 4) {
-            for (int x = 0; x < width; x += 2) {
-                int dotBits = 0;
-                int colorWeightSum = 0;
-                int rSum = 0, gSum = 0, bSum = 0;
+        frame.ProcessPixelRows(rows => {
+            for (int y = 0; y < height; y += 4) {
+                ReadOnlySpan<Rgba32> row0 = rows.GetRowSpan(y);
+                ReadOnlySpan<Rgba32> row1 = y + 1 < height ? rows.GetRowSpan(y + 1) : default;
+                ReadOnlySpan<Rgba32> row2 = y + 2 < height ? rows.GetRowSpan(y + 2) : default;
+                ReadOnlySpan<Rgba32> row3 = y + 3 < height ? rows.GetRowSpan(y + 3) : default;
+                for (int x = 0; x < width; x += 2) {
+                    int dotBits = 0;
+                    int colorWeightSum = 0;
+                    int rSum = 0, gSum = 0, bSum = 0;
 
-                for (int dx = 0; dx < 2; dx++) {
-                    for (int dy = 0; dy < 4; dy++) {
-                        int sampleX = x + dx;
-                        int sampleY = y + dy;
+                    for (int dx = 0; dx < 2; dx++) {
+                        for (int dy = 0; dy < 4; dy++) {
+                            int sampleX = x + dx;
+                            int sampleY = y + dy;
 
-                        if (sampleX >= width || sampleY >= height) {
-                            continue;
+                            if (sampleX >= width || sampleY >= height) {
+                                continue;
+                            }
+
+                            ReadOnlySpan<Rgba32> sampleRow = dy switch { 0 => row0, 1 => row1, 2 => row2, _ => row3 };
+                            ref readonly Rgba32 px = ref sampleRow[sampleX];
+                            bool on = !IsTransparent(px);
+                            if (on) {
+                                int dotIndex = dx == 0 ? (dy == 0 ? 0 : dy == 1 ? 1 : dy == 2 ? 2 : 6) : (dy == 0 ? 3 : dy == 1 ? 4 : dy == 2 ? 5 : 7);
+                                dotBits |= 1 << dotIndex;
+                                int alphaWeight = px.A;
+                                rSum += px.R * alphaWeight;
+                                gSum += px.G * alphaWeight;
+                                bSum += px.B * alphaWeight;
+                                colorWeightSum += alphaWeight;
+                            }
                         }
+                    }
 
-                        Rgba32 px = frame[sampleX, sampleY];
-                        bool on = !IsTransparent(px);
-                        if (on) {
-                            int dotIndex = dx == 0 ? (dy == 0 ? 0 : dy == 1 ? 1 : dy == 2 ? 2 : 6) : (dy == 0 ? 3 : dy == 1 ? 4 : dy == 2 ? 5 : 7);
-                            dotBits |= 1 << dotIndex;
-                            int alphaWeight = px.A;
-                            rSum += px.R * alphaWeight;
-                            gSum += px.G * alphaWeight;
-                            bSum += px.B * alphaWeight;
-                            colorWeightSum += alphaWeight;
-                        }
+                    if (dotBits == 0) {
+                        _ = _buffer.Append(' ');
+                    }
+                    else {
+                        int safeWeight = Math.Max(1, colorWeightSum);
+                        byte R = (byte)(rSum / safeWeight);
+                        byte G = (byte)(gSum / safeWeight);
+                        byte B = (byte)(bSum / safeWeight);
+                        int codepoint = 0x2800 + dotBits;
+                        _buffer.AppendCodepoint(codepoint, R, G, B);
                     }
                 }
 
-                if (dotBits == 0) {
-                    _ = _buffer.Append(' ');
-                }
-                else {
-                    int safeWeight = Math.Max(1, colorWeightSum);
-                    byte R = (byte)(rSum / safeWeight);
-                    byte G = (byte)(gSum / safeWeight);
-                    byte B = (byte)(bSum / safeWeight);
-                    int codepoint = 0x2800 + dotBits;
-                    _buffer.AppendCodepoint(codepoint, R, G, B);
-                }
+                _ = _buffer.AppendLine();
             }
-
-            _ = _buffer.AppendLine();
-        }
+        });
 
         return _buffer.ToString();
     }
@@ -84,6 +91,7 @@ public static class Braille {
         if (pixel.A <= 8) {
             return true;
         }
+        if (pixel.A >= 240) return false;
 
         float luminance = ((0.299f * pixel.R) + (0.587f * pixel.G) + (0.114f * pixel.B)) / 255f;
         return (pixel.A < 32 && luminance < 0.15f) ||

@@ -58,6 +58,30 @@ Describe 'Windows PowerShell System.Drawing backend' -Tag 'Integration', 'Window
         $drawing.Braille | Should -Match '\x1b\[38;2;'
         $drawing.Braille | Should -Match '[\u2801-\u28ff]'
     }
+    It 'Preserves all framework Braille dot positions and exact ANSI colors' {
+        $bits = @(0, 1, 2, 6, 3, 4, 5, 7)
+        $escape = [char]27
+        $drawing.BrailleDots.Count | Should -Be 8
+        for ($index = 0; $index -lt 8; $index++) {
+            $glyph = [char](0x2800 + (1 -shl $bits[$index]))
+            $drawing.BrailleDots[$index] | Should -Be ("${escape}[38;2;255;0;0m${glyph}${escape}[0m" + [Environment]::NewLine)
+        }
+    }
+    It 'Preserves exact framework block colors for every transparency combination' {
+        $escape = [char]27
+        $upperHalf = [char]0x2580
+        $lowerHalf = [char]0x2584
+        $expected = @(
+            "${escape}[38;2;255;0;0m${escape}[48;2;0;0;255m${upperHalf}${escape}[0m"
+            "${escape}[38;2;255;0;0m${upperHalf}${escape}[0m"
+            "${escape}[38;2;0;0;255m${lowerHalf}${escape}[0m"
+            ' '
+        )
+        $drawing.BlockCells.Count | Should -Be 4
+        for ($index = 0; $index -lt 4; $index++) {
+            $drawing.BlockCells[$index] | Should -Be ($expected[$index] + [Environment]::NewLine)
+        }
+    }
     It 'Retains GIF frames and Kitty animation timing' {
         $drawing.GifFrames | Should -Be 2
         $drawing.GifDelay | Should -Be 70
@@ -65,6 +89,16 @@ Describe 'Windows PowerShell System.Drawing backend' -Tag 'Integration', 'Window
         $drawing.Animated | Should -Match 'a=f,i=9,q=2,t=d,f=32,X=1,z=100'
         $drawing.Animated | Should -Match ';AP8A/w=='
         $drawing.Animated | Should -Match 's=3,v=3'
+    }
+    It 'Preserves isolated PNG animation frames and compressed payload lengths' {
+        $drawing.PngAnimationFrames.Count | Should -Be 2
+        ($drawing.PngAnimationFrames[0].Pixel -join ',') | Should -Be '255,0,0'
+        ($drawing.PngAnimationFrames[1].Pixel -join ',') | Should -Be '0,255,0'
+        foreach ($frame in $drawing.PngAnimationFrames) {
+            $frame.Width | Should -Be 1
+            $frame.Height | Should -Be 1
+            $frame.ReportedLength | Should -Be $frame.Length
+        }
     }
     It 'Reports invalid image input through the cmdlet error stream' {
         $drawing.InvalidFailed | Should -BeTrue

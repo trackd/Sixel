@@ -6,6 +6,43 @@ using Xunit;
 namespace Sixel.Protocol.Tests;
 
 public sealed class KittyCapabilitiesTests {
+    [Theory]
+    [InlineData("X=1", CapabilitySupport.Supported)]
+    [InlineData("r=1", CapabilitySupport.Unsupported)]
+    [InlineData("X=0", CapabilitySupport.Unsupported)]
+    public void AutomaticAnimationRequiresEchoedOverwriteMode(string keys, CapabilitySupport expected) {
+        var capabilities = KittyCapabilities.Detect(Terminals.Contour, null, true,
+            Replies("i=35,e=a;OK", $"i=36,e=f,{keys};OK"));
+        Assert.Equal(CapabilitySupport.Supported, capabilities.Animation);
+        Assert.Equal(expected, capabilities.FrameOverwrite);
+        if (expected == CapabilitySupport.Supported) capabilities.Validate(["a=T"], true, false, false);
+        else Assert.Throws<NotSupportedException>(() => capabilities.Validate(["a=T"], true, false, false));
+    }
+
+    [Fact]
+    public void FeatureEchoMustMatchTheRequestedValue() {
+        var capabilities = KittyCapabilities.Detect(Terminals.Contour, null, true, Replies("i=32,e=p,U=0;OK"));
+        Assert.Equal(CapabilitySupport.Unsupported, capabilities.UnicodePlaceholders);
+    }
+
+    [Theory]
+    [InlineData("OK", CapabilitySupport.Supported)]
+    [InlineData("EINVAL:format", CapabilitySupport.Unsupported)]
+    public void IndexedSupportComesFromFormatQuery(string message, CapabilitySupport expected) {
+        var capabilities = KittyCapabilities.Detect(Terminals.unknown, null, true, Replies($"i=38;{message}"));
+        Assert.Equal(expected, capabilities.IndexedColor);
+        if (expected == CapabilitySupport.Supported) capabilities.Validate(["a=T", "f=8"], false, false, false);
+        else Assert.Throws<NotSupportedException>(() => capabilities.Validate(["a=T", "f=8"], false, false, false));
+    }
+
+    [Fact]
+    public void KittyIdentityDoesNotProveLocalResourceAccessibility() {
+        var capabilities = KittyCapabilities.Detect(Terminals.Kitty, "0.50.0", true);
+        Assert.Equal(CapabilitySupport.Unknown, capabilities.FileTransfer);
+        Assert.Equal(CapabilitySupport.Unknown, capabilities.SharedMemory);
+        capabilities.Validate(["a=q", "t=s"], false, false, false);
+    }
+
     [Fact]
     public void WezTermBasicSuccessDoesNotEnablePlaceholders() {
         var capabilities = KittyCapabilities.Detect(Terminals.WezTerm, "20260929", true);
@@ -28,6 +65,7 @@ public sealed class KittyCapabilitiesTests {
     public void KittyExtensionsHaveIndependentVersionThresholds(string? version, CapabilitySupport animation, CapabilitySupport placeholders, CapabilitySupport relative) {
         var capabilities = KittyCapabilities.Detect(Terminals.Kitty, version, true);
         Assert.Equal(animation, capabilities.Animation);
+        Assert.Equal(animation, capabilities.FrameOverwrite);
         Assert.Equal(placeholders, capabilities.UnicodePlaceholders);
         Assert.Equal(relative, capabilities.RelativePlacements);
     }

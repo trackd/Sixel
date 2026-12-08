@@ -91,14 +91,14 @@ public sealed class GoodImageProtocolTests {
         Assert.False(GoodImageReply.TryParse(response, out _));
 
     [Fact]
-    public void ConvertToFramesAPaddedPngInTheSharedPlacement() {
+    public void ConvertToReturnsOnlyTheGoodImageSequenceAndPaddedPixels() {
         (ImageSize size, string data) = ConvertTo.ConsoleImage(ImageProtocol.GoodImageProtocol, Png(31, 21), 256, 0, 0, true);
         Assert.Equal(4, size.Width);
         Assert.Equal(2, size.Height);
-        string prefix = ImagePlacement.Begin(2) + Dcs + "o=s,f=4,c=4,r=2,z=1,a=1;!";
+        string prefix = Dcs + "o=s,f=4,c=4,r=2,z=1,a=1;!";
         Assert.StartsWith(prefix, data, StringComparison.Ordinal);
-        Assert.EndsWith(St + ImagePlacement.End(2), data, StringComparison.Ordinal);
-        string base64 = data.Substring(prefix.Length, data.Length - prefix.Length - St.Length - ImagePlacement.End(2).Length);
+        Assert.EndsWith(St, data, StringComparison.Ordinal);
+        string base64 = data.Substring(prefix.Length, data.Length - prefix.Length - St.Length);
         byte[] png = Convert.FromBase64String(base64);
         Assert.Equal(new byte[] { 0x89, (byte)'P', (byte)'N', (byte)'G' }, png.Take(4).ToArray());
         using var decoded = Image.Load<Rgba32>(png);
@@ -133,22 +133,22 @@ public sealed class GoodImageProtocolTests {
         Assert.Empty(session.OwnedNames);
     }
 
-    private static GoodImageOptions Options(int viewport = 0) =>
-        new() { Cell = new CellSize { PixelWidth = 10, PixelHeight = 20 }, ViewportHeight = viewport };
+    private static GoodImageOptions Options() =>
+        new() { Cell = new CellSize { PixelWidth = 10, PixelHeight = 20 } };
 
     [Fact]
-    public void ImagesTallerThanThePageAreFittedToItAndScrollThemselves() {
-        GoodImageOptions options = Options(viewport: 10);
+    public void TallImagesKeepTheirDimensionsWithoutAutomaticScrolling() {
+        GoodImageOptions options = Options();
         (string text, ImageSize cells, _) = GoodImage.Encode(Png(100, 1000), options);
-        Assert.Equal(10, cells.Height);
-        Assert.Equal(2, cells.Width);
-        Assert.StartsWith(Dcs + "o=s,f=4,c=2,r=10,z=1,a=1,u,l;!", text, StringComparison.Ordinal);
-        Assert.EndsWith(St + "\r", text, StringComparison.Ordinal);
+        Assert.Equal(50, cells.Height);
+        Assert.Equal(10, cells.Width);
+        Assert.StartsWith(Dcs + "o=s,f=4,c=10,r=50,z=1,a=1;!", text, StringComparison.Ordinal);
+        Assert.EndsWith(St, text, StringComparison.Ordinal);
     }
 
     [Fact]
     public void UpdateCursorLeavesPlacementToTheTerminal() {
-        GoodImageOptions options = Options(viewport: 40);
+        GoodImageOptions options = Options();
         options.Render.UpdateCursor = true;
         (string text, _, _) = GoodImage.Encode(Png(31, 21), options);
         Assert.StartsWith(Dcs + "o=s,f=4,c=4,r=2,z=1,a=1,u;!", text, StringComparison.Ordinal);
@@ -157,7 +157,7 @@ public sealed class GoodImageProtocolTests {
 
     [Fact]
     public void UploadOnlyIsOneUnplacedSequence() {
-        GoodImageOptions options = Options(viewport: 40);
+        GoodImageOptions options = Options();
         options.Name = "up";
         options.Action = GoodImageAction.Upload;
         options.Headers = ["x_extra=1"];
@@ -172,7 +172,6 @@ public sealed class GoodImageProtocolTests {
         byte[] original = source.ToArray();
         GoodImageOptions options = Options();
         options.Passthrough = true;
-        options.Place = false;
         (string text, ImageSize cells, var pixels) = GoodImage.Encode(source, options);
         Assert.Equal((4, 2), (cells.Width, cells.Height));
         Assert.Equal((31, 21), (pixels.Width, pixels.Height));
@@ -184,7 +183,6 @@ public sealed class GoodImageProtocolTests {
         GoodImageOptions options = Options();
         options.Width = 9;
         options.Height = 3;
-        options.Place = false;
         options.Render.Resize = GoodImageResize.ResizeToFill;
         (string text, ImageSize cells, var pixels) = GoodImage.Encode(Png(31, 21), options);
         Assert.Equal((9, 3), (cells.Width, cells.Height));
@@ -193,20 +191,19 @@ public sealed class GoodImageProtocolTests {
     }
 
     [Fact]
-    public void RenderByNamePlacesOnlyWithAHeight() {
-        GoodImageOptions options = Options(viewport: 40);
+    public void RenderByNameHasNoPlacementWrapperWithOrWithoutHeight() {
+        GoodImageOptions options = Options();
         options.Name = "cog";
         options.Width = 8;
         Assert.Equal(Dcs + "o=r,n=cog,c=8,z=1,a=1" + St, GoodImage.Render(options));
         options.Height = 4;
-        Assert.Equal(ImagePlacement.Begin(4) + Dcs + "o=r,n=cog,c=8,r=4,z=1,a=1" + St + ImagePlacement.End(4), GoodImage.Render(options));
+        Assert.Equal(Dcs + "o=r,n=cog,c=8,r=4,z=1,a=1" + St, GoodImage.Render(options));
     }
 
     [Fact]
     public void CropsNeedANameAndSizeTheCellsToTheCrop() {
         GoodImageOptions options = Options();
         options.Render.Crop = (10, 0, 20, 20);
-        options.Place = false;
         Assert.Throws<ArgumentException>(() => GoodImage.Encode(Png(100, 100), options));
         options.Name = "c";
         (string text, ImageSize cells, var pixels) = GoodImage.Encode(Png(100, 100), options);

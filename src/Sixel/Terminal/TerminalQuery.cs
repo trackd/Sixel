@@ -39,6 +39,7 @@ internal static class TerminalQuery {
     // Terminals without them ignore the e key or answer without e=; neither changes anything.
     internal static readonly string RuntimeProbe = "_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\" +
         string.Concat(KittyCapabilities.FeatureQueries.Select(feature => KittyProtocol.Encode(feature.Control))) +
+        KittyProtocol.Encode(["a=q", "i=38", "f=8", "s=1", "v=1"], [0]) +
         "\x1b[>q\x1b[16t\x1b[14t\x1b[18t\x1b[c";
 
     internal static string Read(string query, IQueryTransport transport) {

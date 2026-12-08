@@ -23,24 +23,26 @@ internal sealed partial class ImageBackend {
                     if (topTransparent && bottomTransparent) result.Append(' ');
                     else {
                         Color foreground = topTransparent ? bottom : top;
-                        result.Append($"\x1b[38;2;{foreground.R};{foreground.G};{foreground.B}m");
-                        if (!topTransparent && !bottomTransparent) result.Append($"\x1b[48;2;{bottom.R};{bottom.G};{bottom.B}m");
+                        result.Append("\x1b[38;2;").Append(foreground.R).Append(';').Append(foreground.G).Append(';').Append(foreground.B).Append('m');
+                        if (!topTransparent && !bottomTransparent)
+                            result.Append("\x1b[48;2;").Append(bottom.R).Append(';').Append(bottom.G).Append(';').Append(bottom.B).Append('m');
                         result.Append(topTransparent ? '▄' : '▀').Append("\x1b[0m");
                     }
                     continue;
                 }
                 int mask = 0, red = 0, green = 0, blue = 0, count = 0;
-                int[] bits = [0, 1, 2, 6, 3, 4, 5, 7];
                 for (int dx = 0; dx < 2; dx++) {
                     for (int dy = 0; dy < 4; dy++) {
                         Color pixel = Color.FromArgb(raster.Pixels[(y + dy) * bitmap.Width + x + dx]);
                         if (IsTransparent(pixel)) continue;
-                        mask |= 1 << bits[dx * 4 + dy];
+                        int bit = dx == 0 ? (dy == 3 ? 6 : dy) : (dy == 3 ? 7 : dy + 3);
+                        mask |= 1 << bit;
                         red += pixel.R; green += pixel.G; blue += pixel.B; count++;
                     }
                 }
                 if (count == 0) result.Append(' ');
-                else result.Append($"\x1b[38;2;{red / count};{green / count};{blue / count}m").Append((char)(0x2800 + mask)).Append("\x1b[0m");
+                else result.Append("\x1b[38;2;").Append(red / count).Append(';').Append(green / count).Append(';').Append(blue / count)
+                    .Append('m').Append((char)(0x2800 + mask)).Append("\x1b[0m");
             }
             result.AppendLine();
         }
@@ -49,6 +51,7 @@ internal sealed partial class ImageBackend {
 
     private static bool IsTransparent(Color pixel) {
         if (pixel.A <= 8) return true;
+        if (pixel.A >= 240) return false;
         float luminance = ((0.299f * pixel.R) + (0.587f * pixel.G) + (0.114f * pixel.B)) / 255f;
         return (pixel.A < 32 && luminance < 0.15f) ||
             (pixel.A < 64 && pixel.R < 12 && pixel.G < 12 && pixel.B < 12) ||

@@ -54,6 +54,9 @@ ConvertTo-Kitty -Reference <String> [-Medium <String>] [-Action <String>] [-Form
 Windows PowerShell 5.1 使用 System.Drawing 处理 BMP、GIF、JPEG、PNG 和 TIFF 输入，
 包括 GIF 动画。PowerShell 7 保留 ImageSharp 及其额外的编解码器。
 Kitty 传输控制、原始 RGB/RGBA 输出和 PNG 输出在两种引擎上均可用。
+Command/Payload 和 KittyProtocol 还支持 Kitty 0.50+ 的索引格式 f=8（调色板索引）和
+f=16（索引/透明度）。每像素分别需要一或两字节；索引格式不能传输动画帧。
+解码图像的 Format 仍为 Png/Rgb/Rgba。
 
 一个独立的 Kitty 图形协议预览编码器。ConvertTo-Sixel 及其现有的 Kitty 路径保持不变。
 以字符串形式返回图像/控制序列。第一次符合条件的 cmdlet 执行会探测终端功能和尺寸；
@@ -61,11 +64,16 @@ Kitty 传输控制、原始 RGB/RGBA 输出和 PNG 输出在两种引擎上均�
 接收端终端决定它实现了哪些协议功能。
 
 功能检查使用 [Sixel.Terminal.Compatibility]::GetKittyCapabilities()。探测还会发送功能查询
-（a=q,i=<id>,e=<action>，与 Contour 的实现一致），涵盖放置（裁剪 x/y/w/h、Unicode 占位符 U、
+（a=q,i=<id>,e=<action>，Kitty 0.50 中已标准化），涵盖放置（裁剪 x/y/w/h、Unicode 占位符 U、
 相对放置 P/Q/H/V）、传输、动画（a 和 f）以及帧合成（c）。当终端以 e=<action> 应答时，
 它回显的键决定 SourceRectangle、UnicodePlaceholders、RelativePlacements、Animation 和
 FrameComposition，并覆盖终端/版本表；Evidence 列出所用的回复。忽略 e 或应答中不含 e= 的终端
 沿用表中的值。未知功能需要 Force，但源矩形、图像编号和文件传输仅在已知不支持时才会被拒绝。
+回显值必须与查询值一致。自动动画还要求 X=1 帧覆盖模式；IndexedColor 通过独立的一像素查询探测。
+终端标识不能证明本地文件或共享内存可访问（例如通过 SSH）。可由拥有终端 I/O 的应用使用
+KittySession.ExecuteTransfer 和 a=q,i=<id> 检查真实资源，并保持资源存活直到收到确认。
+KittySession.Execute 支持无载荷功能查询；查询不会取得图像所有权。
+Unicode 占位符需要保留 Unicode 的输出传输（字节流使用 UTF-8）；模块不会改变调用者的控制台编码。
 
 解码后的图像在像素空间中缩放，保持宽高比，且不添加透明的单元格填充。
 原生放置使用精确的像素尺寸，避免把不足一个单元格的部分取整为更大的光栅。

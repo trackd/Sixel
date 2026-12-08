@@ -13,10 +13,12 @@ public static partial class Compatibility {
     private static readonly object s_controlSequenceLock = new();
     internal static Func<IQueryTransport> CreateQueryTransport { get; set; } = () => new ConsoleQueryTransport();
     internal static bool _runtimeProbeAttempted;
+    internal static bool _runtimeProbeCompleted;
     internal static string? _terminalIdentity;
 
     /// <summary>Whether a runtime probe has been attempted. Skipped/redirected calls do not count.</summary>
     public static bool RuntimeProbeAttempted => _runtimeProbeAttempted;
+    internal static bool RequiresRuntimeProbe => !_runtimeProbeAttempted || (_runtimeProbeCompleted && HasWindowSizeChanged());
 
 
 
@@ -73,7 +75,7 @@ public static partial class Compatibility {
 
     internal static void EnsureRuntimeProbe() {
         lock (s_controlSequenceLock) {
-            if (!_runtimeProbeAttempted) ProbeRuntime();
+            if (RequiresRuntimeProbe) ProbeRuntime();
         }
     }
 
@@ -85,9 +87,12 @@ public static partial class Compatibility {
         catch (InvalidOperationException) { return; }
         catch (IOException) { return; }
         _runtimeProbeAttempted = true;
+        _runtimeProbeCompleted = false;
+        bool staleMetrics = HasWindowSizeChanged();
         string response = TerminalQuery.Read(TerminalQuery.RuntimeProbe, transport);
         // A timeout is not a negative capability result. Preserve prior evidence.
         if (response.Length == 0) return;
+        _runtimeProbeCompleted = true;
         _terminalSupportsKitty = false;
         _terminalSupportsSixel = false;
         var features = new Dictionary<uint, Protocols.KittyResponse>();
@@ -99,7 +104,7 @@ public static partial class Compatibility {
                 TerminalQuery.IsKittyQueryResponse(report + "\x1b\\", out bool kittySuccess, out Protocols.KittyResponse? reply)) {
                 if (reply!.ImageId == 31) _terminalSupportsKitty = kittySuccess;
                 // Only a reply naming the queried action is feature evidence; KittyCapabilities checks that.
-                else if (reply.FeatureAction.HasValue) features[reply.ImageId] = reply;
+                else if (reply.FeatureAction.HasValue || reply.ImageId == KittyCapabilities.IndexedQueryId) features[reply.ImageId] = reply;
             }
             else if (segment.StartsWith("[?", StringComparison.Ordinal) && segment[segment.Length - 1] == 'c') {
                 string[] attributes = ParseDeviceAttributes(report);
@@ -124,8 +129,9 @@ public static partial class Compatibility {
             measured = new CellSize { PixelWidth = pixelWidth / columns, PixelHeight = pixelHeight / rows };
         if (measured is not null) {
             _cellSize = measured;
-            UpdateWindowSizeSnapshot();
         }
+        else if (staleMetrics) _cellSize = null;
+        UpdateWindowSizeSnapshot();
         _terminalInfo = TerminalChecker.CheckTerminal();
     }
 
@@ -166,7 +172,9 @@ public static partial class Compatibility {
     /// <returns>The number of pixel sixels that will fit in a single character cell.</returns>
     public static CellSize GetCellSize() {
         if (_cellSize is not null && !HasWindowSizeChanged()) {
-            return _cellSize;
+            // A caller may edit the returned public model; do not let it mutate
+            // the cached metrics used by subsequent conversions.
+            return new CellSize { PixelWidth = _cellSize.PixelWidth, PixelHeight = _cellSize.PixelHeight };
         }
 
         // Unknown metrics must not initiate terminal I/O during completion or import.
@@ -298,11 +306,46 @@ public static partial class Compatibility {
 #if NET7_0_OR_GREATER
     [GeneratedRegex(@"^data:image/\w+;base64,", RegexOptions.IgnoreCase, 1000)]
     internal static partial Regex Base64Image();
-#else
-    internal static Regex Base64Image() =>
-        new(@"^data:image/\w+;base64,", RegexOptions.IgnoreCase | RegexOptions.Compiled, TimeSpan.FromSeconds(1));
-#endif
     internal static string TrimBase64(string b64)
         => Base64Image().Replace(b64, string.Empty);
+#else
+    // The framework cache also keys by culture, preserving IgnoreCase behavior
+    // when an application changes CurrentCulture between pipeline records.
+    internal static string TrimBase64(string b64) => Regex.Replace(b64, @"^data:image/\w+;base64,", string.Empty,
+        RegexOptions.IgnoreCase | RegexOptions.Compiled, TimeSpan.FromSeconds(1));
+#endif
+
+    internal static byte[] DecodeBase64(string b64) {
+#if NET472
+        return Convert.FromBase64String(TrimBase64(b64));
+#else
+        ArgumentNullException.ThrowIfNull(b64);
+        var matches = Base64Image().EnumerateMatches(b64);
+        ReadOnlySpan<char> source = b64.AsSpan(matches.MoveNext() ? matches.Current.Length : 0);
+        int characters = source.Length;
+        char last = characters > 0 ? source[^1] : '\0', previous = characters > 1 ? source[^2] : '\0';
+        if (source.IndexOfAny(" \t\r\n") >= 0) {
+            // MIME line breaks must not cause an oversized buffer followed by a full decoded copy.
+            characters = 0;
+            last = previous = '\0';
+            foreach (char value in source) {
+                if (value is ' ' or '\t' or '\r' or '\n') continue;
+                characters++;
+                previous = last;
+                last = value;
+            }
+        }
+        int capacity = characters / 4 * 3;
+        if (capacity > 0 && last == '=') {
+            capacity--;
+            if (previous == '=') capacity--;
+        }
+        byte[] result = capacity == 0 ? [] : new byte[capacity];
+        if (!Convert.TryFromBase64Chars(source, result, out int written))
+            throw new FormatException("The input is not a valid Base-64 string.");
+        if (written != result.Length) Array.Resize(ref result, written);
+        return result;
+#endif
+    }
 
 }

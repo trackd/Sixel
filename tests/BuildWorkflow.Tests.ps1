@@ -84,7 +84,15 @@ task Bootstrap {
         $installed | Should -Contain 'InvokeBuild=5.14.23'
         $installed | Should -Contain 'Microsoft.PowerShell.PlatyPS=1.0.1'
         $installed | Should -Contain 'Pester=6.2.0'
-        $installed | Should -Contain 'Microsoft.PowerShell.PSResourceGet=1.2.0'
+        # PowerShell can ship this exact version in PSHOME, which the isolated
+        # worker retains. A bundled dependency need not be installed again.
+        $bundledResourceGet = Get-Module -ListAvailable -FullyQualifiedName @{
+            ModuleName = 'Microsoft.PowerShell.PSResourceGet'
+            RequiredVersion = '1.2.0'
+        } | Where-Object { $_.ModuleBase.StartsWith($PSHOME, [StringComparison]::OrdinalIgnoreCase) }
+        if (-not $bundledResourceGet) {
+            $installed | Should -Contain 'Microsoft.PowerShell.PSResourceGet=1.2.0'
+        }
         (Get-Content -LiteralPath (Join-Path $root 'worker.txt') -Raw) |
             Should -Match ([regex]::Escape((Join-Path $root '.tools' 'Modules')))
         Remove-Item -LiteralPath (Join-Path $fastPath 'ModuleFast.psm1')
@@ -126,7 +134,10 @@ Describe 'CI ownership, secrets and release boundaries' -Tag 'Build' {
     }
 
     It 'Keeps releases manual and validation read-only' {
-        [regex]::Match($releaseWorkflow, '(?ms)^on:\r?\n(?<Triggers>.*?)(?=^[^\s])').Groups['Triggers'].Value.Trim() | Should -BeExactly 'workflow_dispatch:'
+        $triggers = [regex]::Match($releaseWorkflow, '(?ms)^on:\r?\n(?<Triggers>.*?)(?=^[^\s])').Groups['Triggers'].Value
+        $triggers | Should -Match '(?m)^  workflow_dispatch:\s*$'
+        $triggers | Should -Match '(?m)^  workflow_call:\s*$'
+        $triggers | Should -Not -Match '(?m)^  (push|pull_request|schedule|workflow_run):'
         $validationWorkflow | Should -Match '(?m)^permissions:\r?\n  contents: read\s*$'
         $validationWorkflow | Should -Not -Match 'pull_request_target|workflow_run'
         $validationWorkflow | Should -Match '(?m)^\s+persist-credentials: false\s*$'
@@ -203,6 +214,28 @@ Describe 'Release artifact selection' -Tag 'Build' {
 Describe 'Release version' -Tag 'Build' {
     BeforeAll {
         $projectRoot = Split-Path -Parent $PSScriptRoot
+    }
+
+    It 'Selects <Expected> for a <Increment> release above stable published versions' -ForEach @(
+        @{ Increment = 'Minor'; Version = '0.7.2'; Published = @('0.7.1'); Expected = '0.8.0' }
+        @{ Increment = 'Build'; Version = '0.7.2'; Published = @('0.7.1'); Expected = '0.7.3' }
+        @{ Increment = 'Build'; Version = '0.7.2'; Published = @('0.8.4', '0.9.0-preview1'); Expected = '0.8.5' }
+        @{ Increment = 'Minor'; Version = '0.7.2'; Published = @('0.8.4', '0.9.0-preview1'); Expected = '0.9.0' }
+    ) {
+        $version = & (Join-Path $projectRoot '.github/Get-NextReleaseVersion.ps1') -Version $Version -PublishedVersion $Published -Increment $Increment
+        $version | Should -BeOfType ([version])
+        $version.ToString() | Should -BeExactly $Expected
+    }
+
+    It 'Routes the manual bugfix workflow through release validation with a Build increment' {
+        $bugfix = Get-Content -LiteralPath (Join-Path $projectRoot '.github/workflows/release-bugfix.yml') -Raw
+        $bugfix | Should -Match 'uses: \./\.github/workflows/release\.yml'
+        $bugfix | Should -Match '(?m)^      increment: Build\s*$'
+        $bugfix | Should -Match '(?m)^    secrets: inherit\s*$'
+        $bugfix | Should -Match "github.repository == 'trackd/Sixel'"
+        $release = Get-Content -LiteralPath (Join-Path $projectRoot '.github/workflows/release.yml') -Raw
+        $release | Should -Match 'Get-NextReleaseVersion\.ps1 .* -Increment \$env:VERSION_INCREMENT'
+        $release | Should -Match '(?m)^        default: Minor\s*$'
     }
 
     It 'Updates only the manifest version' {

@@ -67,6 +67,7 @@ public sealed class ConvertSixelGifCmdlet : PSCmdlet {
         HelpMessage = "Width of the image in character cells, the height will be scaled to maintain aspect ratio."
     )]
     [ValidateTerminalWidth()]
+    [ValidateRange(0, int.MaxValue)]
     public int Width { get; set; }
 
     [Parameter(
@@ -104,8 +105,7 @@ public sealed class ConvertSixelGifCmdlet : PSCmdlet {
                 case "InputObject": {
                         if (InputObject?.Length > 512) {
                             // assume it's a base64 encoded image
-                            InputObject = Compatibility.TrimBase64(InputObject);
-                            imageStream = new MemoryStream(Convert.FromBase64String(InputObject));
+                            imageStream = new MemoryStream(Compatibility.DecodeBase64(InputObject));
                         }
                         else {
                             // assume it's a path to a file

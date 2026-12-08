@@ -32,7 +32,7 @@ public sealed class KittyResponse {
         var parsed = new KittyResponse { Message = message };
         var seen = new HashSet<char>();
         string[] entries = packet.Substring(3, separator - 3).Split(',');
-        // A feature query reply (Contour's a=q,e=<action>) echoes the supported keys with their values.
+        // A feature query reply (a=q,e=<action>) echoes supported keys with their values.
         bool feature = entries.Any(entry => entry.StartsWith("e=", StringComparison.Ordinal));
         Dictionary<char, string>? keys = feature ? new Dictionary<char, string>() : null;
         foreach (string entry in entries) {
