@@ -120,6 +120,8 @@ task Test -if (-not $SkipTests) {
     $pesterConfig.Run.Path = $folders.TestPath
     $pesterConfig.Run.Throw = $true
     $pesterConfig.Run.PassThru = $true
+    # Only the Pester 6 Should-* assertions are allowed.
+    $pesterConfig.Should.DisableV5 = $true
     $pesterConfig.TestResult.Enabled = $true
     $pesterConfig.TestResult.OutputPath = Join-Path $resultsPath 'pester.xml'
     $pesterConfig.Debug.WriteDebugMessages = $false

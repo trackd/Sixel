@@ -71,25 +71,25 @@ Describe 'Cross-framework protocol guard contracts' {
                 $resource.Dispose()
             }
         }
-        $caught | Should -Not -BeNullOrEmpty
-        $caught.GetType().FullName | Should -Be $ExceptionType
+        $caught | Should-NotBeNull
+        $caught.GetType().FullName | Should-Be $ExceptionType
         if ($caught -is [ObjectDisposedException]) {
-            $caught.ObjectName | Should -Be $ObjectName
+            $caught.ObjectName | Should-Be $ObjectName
             $expected = [ObjectDisposedException]::new($ObjectName)
         }
         elseif ($caught -is [ArgumentOutOfRangeException]) {
-            $caught.ParamName | Should -Be $ParameterName
-            $caught.ActualValue | Should -BeNullOrEmpty
+            $caught.ParamName | Should-Be $ParameterName
+            $caught.ActualValue | Should-BeNull
             $expected = [ArgumentOutOfRangeException]::new($ParameterName)
         }
         elseif ($caught -is [ArgumentNullException]) {
-            $caught.ParamName | Should -Be $ParameterName
+            $caught.ParamName | Should-Be $ParameterName
             $expected = [ArgumentNullException]::new($ParameterName)
         }
         else {
-            $caught.ParamName | Should -Be $ParameterName
+            $caught.ParamName | Should-Be $ParameterName
             $expected = [ArgumentException]::new('Invalid, duplicate, or encoder-owned control: i=2', $ParameterName)
         }
-        $caught.Message | Should -Be $expected.Message
+        $caught.Message | Should-Be $expected.Message
     }
 }

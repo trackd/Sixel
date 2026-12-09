@@ -36,18 +36,18 @@ Describe 'Shared image input handling' {
                 $parameters[$parameterName] = [Convert]::ToBase64String($imageBytes)
             }
             $actual = & $CommandName @parameters
-            $actual.Width | Should -Be $expected.Width
-            $actual.Height | Should -Be $expected.Height
+            $actual.Width | Should-Be $expected.Width
+            $actual.Height | Should-Be $expected.Height
             if ($CommandName -eq 'ConvertTo-SixelGif') {
-                $actual.FrameCount | Should -Be $expected.FrameCount
-                $actual.Delay | Should -Be $expected.Delay
+                $actual.FrameCount | Should-Be $expected.FrameCount
+                $actual.Delay | Should-Be $expected.Delay
                 $frames = $actual.GetType().GetProperty('Sixel', [Reflection.BindingFlags]'Instance,NonPublic')
-                ($frames.GetValue($actual) -join '') | Should -Be ($frames.GetValue($expected) -join '')
+                ($frames.GetValue($actual) -join '') | Should-Be ($frames.GetValue($expected) -join '')
             }
             else {
-                [string]$actual | Should -Be ([string]$expected)
+                [string]$actual | Should-Be ([string]$expected)
             }
-            $stream.CanRead | Should -BeTrue
+            $stream.CanRead | Should-BeTrue
         }
         finally {
             $stream.Dispose()
@@ -67,12 +67,12 @@ Describe 'Shared image input handling' {
             foreach ($parameters in @(@{ Stream = $stream }, @{ Path = $invalidPath })) {
                 $conversionErrors = @()
                 $actual = & $CommandName @parameters -Force -ErrorAction SilentlyContinue -ErrorVariable conversionErrors
-                $actual | Should -BeNullOrEmpty
-                $conversionErrors.Count | Should -Be 1
-                $conversionErrors[0].FullyQualifiedErrorId | Should -Be "$ErrorId,Sixel.Cmdlet.$ErrorId"
-                $conversionErrors[0].CategoryInfo.Category.ToString() | Should -Be $Category
+                $actual | Should-BeNull
+                $conversionErrors.Count | Should-Be 1
+                $conversionErrors[0].FullyQualifiedErrorId | Should-Be "$ErrorId,Sixel.Cmdlet.$ErrorId"
+                $conversionErrors[0].CategoryInfo.Category.ToString() | Should-Be $Category
             }
-            $stream.CanRead | Should -BeTrue
+            $stream.CanRead | Should-BeTrue
             $exclusive = [IO.File]::Open($invalidPath, 'Open', 'ReadWrite', 'None')
             $exclusive.Dispose()
         }

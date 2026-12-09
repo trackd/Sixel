@@ -13,9 +13,9 @@ $ErrorActionPreference = 'Stop'
 # Minimum stable build dependencies, restored locally through PSResourceGet.
 $requiredModules = @{
     InvokeBuild = '5.14.23'
-    'Microsoft.PowerShell.PlatyPS' = '1.0.1'
-    Pester = '6.2.0'
-    'Microsoft.PowerShell.PSResourceGet' = '1.2.0'
+    'Microsoft.PowerShell.PlatyPS' = '1.0.4'
+    Pester = '6.3.0'
+    'Microsoft.PowerShell.PSResourceGet' = '1.3.1'
 }
 $modulePath = Join-Path $PSScriptRoot '.tools' 'Modules'
 $env:PSModulePath = $modulePath + [IO.Path]::PathSeparator + $env:PSModulePath

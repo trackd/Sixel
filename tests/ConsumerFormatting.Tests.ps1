@@ -12,11 +12,11 @@ Describe 'TextMate and Fullscreen image integration' -Tag 'ModuleIntegration' {
         $fixture = Join-Path $PSScriptRoot 'fixtures/ConsumerFormatting.ps1'
         $executable = Join-Path $PSHOME $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' })
         $output = & $executable -NoProfile -NonInteractive -File $fixture -TextMateManifest $env:SIXEL_TEST_TEXTMATE_MANIFEST -FullscreenManifest $env:SIXEL_TEST_FULLSCREEN_MANIFEST -ImportOrder $ImportOrder 2>&1
-        $LASTEXITCODE | Should -Be 0 -Because ($output -join [Environment]::NewLine)
+        $LASTEXITCODE | Should-Be 0 -Because ($output -join [Environment]::NewLine)
         $result = ($output -join [Environment]::NewLine) | ConvertFrom-Json
-        $result.TextMateParsedImages | Should -Be 8
-        $result.OutPageRawAndMixed | Should -BeTrue
-        $result.FullscreenPreview | Should -BeTrue
-        $result.ProbeAttempted | Should -BeFalse
+        $result.TextMateParsedImages | Should-Be 8
+        $result.OutPageRawAndMixed | Should-BeTrue
+        $result.FullscreenPreview | Should-BeTrue
+        $result.ProbeAttempted | Should-BeFalse
     }
 }

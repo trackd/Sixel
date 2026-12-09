@@ -19,12 +19,12 @@ Describe 'Build launcher exit contract' -Tag Build {
 
         & $powerShellPath -NoProfile -NonInteractive -File "$fixture/build.ps1" -SkipHelp -SkipTests
 
-        $LASTEXITCODE | Should -Be 0
-        Test-Path "$output/obsolete.txt" | Should -BeFalse
+        $LASTEXITCODE | Should-Be 0
+        Test-Path "$output/obsolete.txt" | Should-BeFalse
         $version = (Import-PowerShellDataFile "$moduleSource/Sixel.psd1").ModuleVersion
-        (Import-PowerShellDataFile "$output/Sixel.psd1").ModuleVersion | Should -Be $version
+        (Import-PowerShellDataFile "$output/Sixel.psd1").ModuleVersion | Should-Be $version
         [Diagnostics.FileVersionInfo]::GetVersionInfo("$output/lib/net10.0/Sixel.dll").ProductVersion.Split('+')[0] |
-            Should -Be $version
+            Should-Be $version
     }
 
     It 'Propagates task success and failure with CI=<CiValue>' -ForEach @(
@@ -35,9 +35,9 @@ Describe 'Build launcher exit contract' -Tag Build {
         try {
             $env:CI = $CiValue
             & $powerShellPath -NoProfile -NonInteractive -File "$projectRoot/build.ps1" -Task Bootstrap *> $null
-            $LASTEXITCODE | Should -Be 0
+            $LASTEXITCODE | Should-Be 0
             & $powerShellPath -NoProfile -NonInteractive -File "$projectRoot/build.ps1" -Task MissingBuildTask *> $null
-            $LASTEXITCODE | Should -Be 1
+            $LASTEXITCODE | Should-Be 1
         }
         finally {
             $env:CI = $savedCi
@@ -53,7 +53,7 @@ Describe 'Built module contract' -Tag Build {
         $manifest = Import-PowerShellDataFile -LiteralPath "$projectRoot/output/Sixel.psd1"
         $assemblyPath = Join-Path $projectRoot "output/lib/$Framework/Sixel.dll"
         [Diagnostics.FileVersionInfo]::GetVersionInfo($assemblyPath).ProductVersion.Split('+')[0] |
-            Should -Be $manifest.ModuleVersion
+            Should-Be $manifest.ModuleVersion
     }
 
     It 'Imports the built module and exports exactly the declared commands in a fresh process' {
@@ -68,6 +68,6 @@ Describe 'Built module contract' -Tag Build {
             if (Compare-Object $actual $expected) { throw 'Built module exports differ from its manifest.' }
         }
         & $powerShellPath -NoProfile -NonInteractive -Command $probe -args "$projectRoot/output/Sixel.psd1"
-        $LASTEXITCODE | Should -Be 0
+        $LASTEXITCODE | Should-Be 0
     }
 }

@@ -24,7 +24,7 @@ Describe 'Image URL pipeline cancellation' {
             }).AddArgument($modulePath).AddArgument($CommandName).AddArgument($port).AddArgument($Reason)
             $accepted = $listener.AcceptTcpClientAsync()
             $invocation = $pipeline.BeginInvoke()
-            $accepted.Wait(5000) | Should -BeTrue -Because 'the cmdlet must start the loopback download'
+            $accepted.Wait(5000) | Should-BeTrue -Because 'the cmdlet must start the loopback download'
             $connection = $accepted.GetAwaiter().GetResult()
             $wire = $connection.GetStream()
             $headers = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK`r`nContent-Length: 100`r`nConnection: close`r`n`r`nx")
@@ -33,18 +33,18 @@ Describe 'Image URL pipeline cancellation' {
 
             if ($Reason -eq 'Stop') {
                 $stopping = $pipeline.BeginStop($null, $null)
-                $stopping.AsyncWaitHandle.WaitOne(5000) | Should -BeTrue -Because 'pipeline stop must cancel the download instead of waiting 30 seconds'
+                $stopping.AsyncWaitHandle.WaitOne(5000) | Should-BeTrue -Because 'pipeline stop must cancel the download instead of waiting 30 seconds'
                 $pipeline.EndStop($stopping)
-                $pipeline.InvocationStateInfo.State.ToString() | Should -Be 'Stopped'
-                { $pipeline.EndInvoke($invocation) } | Should -Throw '*pipeline has been stopped*'
+                $pipeline.InvocationStateInfo.State.ToString() | Should-Be 'Stopped'
+                { $pipeline.EndInvoke($invocation) } | Should-Throw -ExceptionMessage '*pipeline has been stopped*'
             }
             else {
-                $invocation.AsyncWaitHandle.WaitOne(5000) | Should -BeTrue -Because 'timeout must cover a stalled response body'
-                { $pipeline.EndInvoke($invocation) } | Should -Throw '*did not complete within*'
-                $pipeline.InvocationStateInfo.State.ToString() | Should -Be 'Failed'
+                $invocation.AsyncWaitHandle.WaitOne(5000) | Should-BeTrue -Because 'timeout must cover a stalled response body'
+                { $pipeline.EndInvoke($invocation) } | Should-Throw -ExceptionMessage '*did not complete within*'
+                $pipeline.InvocationStateInfo.State.ToString() | Should-Be 'Failed'
                 $record = $pipeline.InvocationStateInfo.Reason.ErrorRecord
-                $record.Exception | Should -BeOfType ([TimeoutException])
-                $record.CategoryInfo.Category.ToString() | Should -Be 'OperationTimeout'
+                $record.Exception | Should-HaveType ([TimeoutException])
+                $record.CategoryInfo.Category.ToString() | Should-Be 'OperationTimeout'
             }
         }
         finally {

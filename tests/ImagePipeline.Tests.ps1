@@ -16,24 +16,24 @@ BeforeAll {
 
     function Assert-ImageOutput {
         param($Actual, $Expected)
-        $Actual.GetType().FullName | Should -Be $Expected.GetType().FullName
+        $Actual.GetType().FullName | Should-Be $Expected.GetType().FullName
         foreach ($name in 'Width', 'Height', 'PixelWidth', 'PixelHeight', 'Name', 'ImageId') {
             if ($Expected.PSObject.Properties[$name]) {
-                $Actual.PSObject.Properties.Name | Should -Contain $name
-                $Actual.$name | Should -Be $Expected.$name
+                $Actual.PSObject.Properties.Name | Should-ContainCollection $name
+                $Actual.$name | Should-Be $Expected.$name
             }
         }
         if ($Expected -is [Sixel.Terminal.Models.SixelGif]) {
-            $Actual.FrameCount | Should -Be $Expected.FrameCount
-            $Actual.Delay | Should -Be $Expected.Delay
-            $Actual.LoopCount | Should -Be $Expected.LoopCount
+            $Actual.FrameCount | Should-Be $Expected.FrameCount
+            $Actual.Delay | Should-Be $Expected.Delay
+            $Actual.LoopCount | Should-Be $Expected.LoopCount
             foreach ($name in 'Sixel', 'Delays', 'HasTransparency') {
                 $property = $Expected.GetType().GetProperty($name, [Reflection.BindingFlags]'Instance,NonPublic')
-                ($property.GetValue($Actual) -join "`0") | Should -Be ($property.GetValue($Expected) -join "`0")
+                ($property.GetValue($Actual) -join "`0") | Should-Be ($property.GetValue($Expected) -join "`0")
             }
         }
         else {
-            [string]$Actual | Should -Be ([string]$Expected)
+            [string]$Actual | Should-Be ([string]$Expected)
         }
     }
 
@@ -113,12 +113,12 @@ Describe 'Image converter pipeline compatibility' {
                 }
             })
             $actual = @($records | & $CommandName @parameters)
-            $actual.Count | Should -Be 2
+            $actual.Count | Should-Be 2
             for ($index = 0; $index -lt $expected.Count; $index++) {
                 Assert-ImageOutput $actual[$index] $expected[$index]
             }
             foreach ($stream in $streams) {
-                $stream.CanRead | Should -BeTrue
+                $stream.CanRead | Should-BeTrue
             }
         }
         finally {
@@ -148,10 +148,10 @@ Describe 'Image converter pipeline compatibility' {
             }
             $bindingErrors = @()
             $actual = @($record | & $CommandName @parameters -ErrorVariable bindingErrors)
-            $actual.Count | Should -Be 0
-            $bindingErrors.Count | Should -Be 1
-            $bindingErrors[0].FullyQualifiedErrorId | Should -BeLike 'InputObjectNotBound,*'
-            $stream.CanRead | Should -BeTrue
+            $actual.Count | Should-Be 0
+            $bindingErrors.Count | Should-Be 1
+            $bindingErrors[0].FullyQualifiedErrorId | Should-BeLikeString 'InputObjectNotBound,*'
+            $stream.CanRead | Should-BeTrue
         }
         finally {
             $stream.Dispose()
@@ -175,13 +175,13 @@ Describe 'Image converter pipeline compatibility' {
         )
         $conversionErrors = @()
         $actual = @($records | & $CommandName @parameters -ErrorVariable conversionErrors)
-        $conversionErrors.Count | Should -Be 1
-        $actual.Count | Should -Be 1
+        $conversionErrors.Count | Should-Be 1
+        $actual.Count | Should-Be 1
         Assert-ImageOutput $actual[0] $expected
         $parameters.ErrorAction = 'Stop'
         $emitted = [Collections.Generic.List[object]]::new()
-        { $records | & $CommandName @parameters | ForEach-Object { $emitted.Add($_) } } | Should -Throw
-        $emitted.Count | Should -Be 0
+        { $records | & $CommandName @parameters | ForEach-Object { $emitted.Add($_) } } | Should-Throw
+        $emitted.Count | Should-Be 0
         $exclusive = [IO.File]::Open($badPath, 'Open', 'ReadWrite', 'None')
         $exclusive.Dispose()
     }
@@ -225,13 +225,13 @@ Describe 'Image converter pipeline compatibility' {
                 }
             }).AddArgument($modulePath).AddArgument($CommandName).AddArgument($Route).AddArgument($listener.LocalEndpoint.Port).AddArgument($parameters)
             $invocation = $pipeline.BeginInvoke()
-            $accepted.Wait(5000) | Should -BeTrue -Because 'the accepted input route must make an HTTP request'
+            $accepted.Wait(5000) | Should-BeTrue -Because 'the accepted input route must make an HTTP request'
             $connection = $accepted.GetAwaiter().GetResult()
             $null = Send-ImageTestResponse -Connection $connection -Bytes $bytes
-            $invocation.AsyncWaitHandle.WaitOne(10000) | Should -BeTrue
+            $invocation.AsyncWaitHandle.WaitOne(10000) | Should-BeTrue
             $actual = @($pipeline.EndInvoke($invocation))
-            $pipeline.Streams.Error.Count | Should -Be 0
-            $actual.Count | Should -Be 1
+            $pipeline.Streams.Error.Count | Should-Be 0
+            $actual.Count | Should-Be 1
             Assert-ImageOutput $actual[0] $expected
         }
         finally {
@@ -265,19 +265,19 @@ Describe 'Image converter pipeline compatibility' {
                         & $commandName -Url "http://127.0.0.1:$port/image.png" @parameters
                     }).AddArgument($modulePath).AddArgument($commandName).AddArgument($listener.LocalEndpoint.Port).AddArgument($parameters)
                     $invocation = $pipeline.BeginInvoke()
-                    $accepted.Wait(5000) | Should -BeTrue
+                    $accepted.Wait(5000) | Should-BeTrue
                     $connection = $accepted.GetAwaiter().GetResult()
                     $request = Send-ImageTestResponse -Connection $connection -Bytes $bytes -Cookie $cookie
                     if ($requestNumber -lt 2) {
-                        $request | Should -Not -Match ([regex]::Escape($cookie))
+                        $request | Should-NotMatchString ([regex]::Escape($cookie))
                     }
                     else {
-                        $request | Should -Match ([regex]::Escape($cookie))
+                        $request | Should-MatchString ([regex]::Escape($cookie))
                     }
-                    $invocation.AsyncWaitHandle.WaitOne(10000) | Should -BeTrue
+                    $invocation.AsyncWaitHandle.WaitOne(10000) | Should-BeTrue
                     $actual = @($pipeline.EndInvoke($invocation))
-                    $pipeline.Streams.Error.Count | Should -Be 0
-                    $actual.Count | Should -Be 1
+                    $pipeline.Streams.Error.Count | Should-Be 0
+                    $actual.Count | Should-Be 1
                     Assert-ImageOutput $actual[0] $expected
                     $requestNumber++
                 }
