@@ -36,7 +36,8 @@ public static class GifToSixel {
 #else
         // Frames are already resized and quantized; encoding reads each frame only.
         if (frameCount > 1) {
-            Parallel.For(0, frameCount, index => frames[index] = image.SixelFrame(index, out transparent[index]));
+            ParallelOptions options = new() { MaxDegreeOfParallelism = Math.Min(4, Environment.ProcessorCount) };
+            Parallel.For(0, frameCount, options, index => frames[index] = image.SixelFrame(index, out transparent[index]));
         }
         else {
             frames[0] = image.SixelFrame(0, out transparent[0]);
