@@ -35,11 +35,37 @@ public static class Resizer {
             }));
         }
         if (maxColors > 0) {
-            image.Mutate(ctx => {
-                ctx.Quantize(new HexadecatreeQuantizer(new() { MaxColors = maxColors }));
-            });
+            HexadecatreeQuantizer quantizer = new(new() { MaxColors = maxColors });
+            int workers = Math.Min(4, Environment.ProcessorCount);
+            if (image.Configuration.MaxDegreeOfParallelism > 0) {
+                workers = Math.Min(workers, image.Configuration.MaxDegreeOfParallelism);
+            }
+            if (image.Frames.Count == 1 || workers == 1 || (long)image.Width * image.Height < 16384) {
+                image.Mutate(ctx => ctx.Quantize(quantizer));
+            }
+            else {
+                // Each frame has its own palette and dither state, as in ImageSharp's
+                // serial processor. Bound concurrency to limit quantizer workspaces.
+                Parallel.For(0, image.Frames.Count, new ParallelOptions { MaxDegreeOfParallelism = workers },
+                    index => QuantizeFrame(image.Frames[index], image.Configuration, quantizer));
+            }
         }
         return image;
+    }
+
+    private static void QuantizeFrame(ImageFrame<Rgba32> frame, Configuration configuration, HexadecatreeQuantizer quantizer) {
+        using IQuantizer<Rgba32> frameQuantizer = quantizer.CreatePixelSpecificQuantizer<Rgba32>(configuration);
+        using IndexedImageFrame<Rgba32> indexed = frameQuantizer.BuildPaletteAndQuantizeFrame(frame, frame.Bounds);
+        frame.ProcessPixelRows(accessor => {
+            ReadOnlySpan<Rgba32> palette = indexed.Palette.Span;
+            for (int y = 0; y < accessor.Height; y++) {
+                ReadOnlySpan<byte> indices = indexed.DangerousGetRowSpan(y);
+                Span<Rgba32> destination = accessor.GetRowSpan(y);
+                for (int x = 0; x < destination.Length; x++) {
+                    destination[x] = palette[indices[x]];
+                }
+            }
+        });
     }
 
     // Pad only after fitting, so explicit whole-cell placement preserves the content aspect ratio.
