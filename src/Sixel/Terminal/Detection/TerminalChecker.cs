@@ -15,8 +15,16 @@ public static class TerminalChecker {
         Terminals detectedTerminal = Terminals.unknown;
         ImageProtocol[] detectedProtocols = [ImageProtocol.Blocks];
 
-        // 1. Explicit checks for VSCode/WezTerm with version logic
-        if (env["TERM_PROGRAM_VERSION"] is string termProgramVersion && env["TERM_PROGRAM"] is string termProgram) {
+        // Zellij panes inherit the outer terminal's variables, but Zellij itself answers the
+        // probe with what the window behind it supports. Only that answer counts.
+        bool multiplexer = env["ZELLIJ"] is string;
+        if (multiplexer) {
+            detectedTerminal = Terminals.Zellij;
+            detectedProtocols = Helpers.SupportedProtocol[Terminals.Zellij];
+        }
+
+        // 1. Explicit checks for VSCode with version logic
+        if (!multiplexer && env["TERM_PROGRAM_VERSION"] is string termProgramVersion && env["TERM_PROGRAM"] is string termProgram) {
             Terminals terminal = Helpers.GetTerminal(termProgram);
             if (terminal is Terminals.VSCode && termProgramVersion is not null) {
                 int dashIdx = termProgramVersion.IndexOf('-');
@@ -31,16 +39,6 @@ public static class TerminalChecker {
                     if (parsedVersion >= minVSCodeVersion) {
                         detectedTerminal = terminal;
                         detectedProtocols = [ImageProtocol.Sixel, ImageProtocol.InlineImageProtocol];
-                    }
-                }
-            }
-            else if (terminal is Terminals.WezTerm && termProgramVersion is not null) {
-                string[] parts = termProgramVersion.Split('-');
-                if (parts.Length > 0 && DateTime.TryParseExact(parts[0], "yyyyMMdd", null, System.Globalization.DateTimeStyles.None, out DateTime buildDate)) {
-                    DateTime minWezTermDate = new DateTime(2025, 3, 20);
-                    if (buildDate >= minWezTermDate) {
-                        detectedTerminal = terminal;
-                        detectedProtocols = [ImageProtocol.KittyGraphicsProtocol, ImageProtocol.Sixel, ImageProtocol.InlineImageProtocol];
                     }
                 }
             }
@@ -88,7 +86,7 @@ public static class TerminalChecker {
         }
         // A reported identity is stronger evidence than inherited environment variables.
         Terminals reported = Compatibility.GetReportedTerminal(out _);
-        if (reported != Terminals.unknown) {
+        if (reported != Terminals.unknown && !multiplexer) {
             detectedTerminal = reported;
             if (Helpers.SupportedProtocol.TryGetValue(reported, out ImageProtocol[]? reportedProtocols)) {
                 detectedProtocols = reportedProtocols;

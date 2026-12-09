@@ -28,5 +28,9 @@ public enum Terminals {
     Tabby,
     Warp,
     Terminology,
-    Rxvt
+    Rxvt,
+    // Built on libghostty (TERM_PROGRAM=rex, XTVERSION "rex <version>").
+    Rex,
+    // Multiplexer, also a standalone terminal since 0.46; programs always run in its panes.
+    Zellij
 };

@@ -67,15 +67,17 @@ confirms it, then Sixel, then inline images, then text blocks.
 | WezTerm | Kitty, Sixel, inline |
 | Contour | Kitty, Sixel, Good Image (when enabled) |
 | Rio | Kitty, Sixel, inline |
-| kitty, Ghostty | Kitty |
+| kitty, Ghostty, Rex | Kitty |
 | foot, mlterm, xterm (with Sixel) | Sixel |
-| iTerm2 | Inline, plus whatever it reports |
+| iTerm2 | Kitty, Sixel, inline |
 | VS Code | Sixel and inline, with `terminal.integrated.enableImages` on |
-| mintty (Git Bash) | Inline images |
-| Konsole, VTE terminals | Whatever the terminal reports |
+| mintty | Sixel, inline (inline only for Windows programs in Git Bash) |
+| Konsole | Kitty, Sixel |
+| VTE terminals (GNOME Terminal and others) | Sixel when the build enables it |
 | conhost, others | Text blocks |
 
-In tmux or another multiplexer, the multiplexer answers the queries, so expect
+In Zellij (including its own terminal window), Zellij answers the queries and
+offers Sixel and Kitty when the terminal behind it supports them. In tmux, expect
 blocks unless it passes images through.
 
 ## More protocols

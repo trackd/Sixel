@@ -49,7 +49,7 @@ public sealed class TerminalQueryTests : IDisposable {
     [InlineData("TERM_PROGRAM", "RIO", Terminals.Rio, ImageProtocol.Sixel)]
     [InlineData("TERM", "foot", Terminals.Foot, ImageProtocol.Sixel)]
     [InlineData("TERM", "foot-extra", Terminals.Foot, ImageProtocol.Sixel)]
-    [InlineData("KONSOLE_VERSION", "260801", Terminals.Konsole, ImageProtocol.Blocks)]
+    [InlineData("KONSOLE_VERSION", "260801", Terminals.Konsole, ImageProtocol.Sixel)]
     [InlineData("VTE_VERSION", "8200", Terminals.Vte, ImageProtocol.Blocks)]
     [InlineData("TERM_PROGRAM", "Apple_Terminal", Terminals.AppleTerminal, ImageProtocol.Blocks)]
     [InlineData("TERM_PROGRAM", "Hyper", Terminals.Hyper, ImageProtocol.Blocks)]
@@ -60,6 +60,10 @@ public sealed class TerminalQueryTests : IDisposable {
     [InlineData("TERM", "xterm-kitty", Terminals.Kitty, ImageProtocol.KittyGraphicsProtocol)]
     [InlineData("TERM", "xterm-ghostty", Terminals.Ghostty, ImageProtocol.KittyGraphicsProtocol)]
     [InlineData("WEZTERM_PANE", "0", Terminals.WezTerm, ImageProtocol.InlineImageProtocol)]
+    [InlineData("WEZTERM_PANE", "0", Terminals.WezTerm, ImageProtocol.KittyGraphicsProtocol)]
+    [InlineData("TERM_PROGRAM", "iTerm.app", Terminals.Iterm2, ImageProtocol.KittyGraphicsProtocol)]
+    [InlineData("TERM_PROGRAM", "mintty", Terminals.Mintty, ImageProtocol.Sixel)]
+    [InlineData("TERM_PROGRAM", "mintty", Terminals.Mintty, ImageProtocol.InlineImageProtocol)]
     [InlineData("ALACRITTY_WINDOW_ID", "123", Terminals.Alacritty, ImageProtocol.Blocks)]
     public void EnvironmentFallbackRecognizesTerminalIdentity(string key, string value, Terminals expected, ImageProtocol protocol) {
         Compatibility.CreateQueryTransport = () => throw new InvalidOperationException("Passive detection must not query");
@@ -80,7 +84,7 @@ public sealed class TerminalQueryTests : IDisposable {
             ["COLORTERM"] = "truecolor"
         });
         Assert.Equal(Terminals.Contour, detected.Terminal);
-        Assert.Equal([ImageProtocol.Sixel], detected.Protocol);
+        Assert.Equal([ImageProtocol.KittyGraphicsProtocol, ImageProtocol.Sixel], detected.Protocol);
     }
     [Theory]
     [InlineData("CONTOUR_PROFILE", "main")]
@@ -115,6 +119,42 @@ public sealed class TerminalQueryTests : IDisposable {
             [key] = value
         });
         Assert.Equal(expected, detected.Terminal);
+    }
+    [Theory]
+    [InlineData("TERM_PROGRAM", "rex")]
+    [InlineData("TERM", "xterm-rex")]
+    public void RexHasGhosttySupport(string key, string value) {
+        TerminalInfo detected = TerminalChecker.CheckTerminal(new Dictionary<string, string> { [key] = value });
+        Assert.Equal(Terminals.Rex, detected.Terminal);
+        Assert.Equal([ImageProtocol.KittyGraphicsProtocol], detected.Protocol);
+        Assert.Equal(CapabilitySupport.Supported, KittyCapabilities.Detect(Terminals.Rex, "0.1.0-preview.25", null).DirectTransmission);
+    }
+    [Fact]
+    public void RexIdentityFromXtVersion() {
+        Compatibility.CreateQueryTransport = () => new FakeTransport("\x1bP>|rex 0.1.0-preview.25\x1b\\\x1b_Gi=31;OK\x1b\\\x1b[?62;22c");
+        Compatibility.EnsureRuntimeProbe();
+        Assert.Equal(Terminals.Rex, TerminalChecker.CheckTerminal(new Dictionary<string, string>()).Terminal);
+    }
+    [Fact]
+    public void ZellijIgnoresInheritedHintsAndTrustsOnlyTheProbe() {
+        Dictionary<string, string> pane = new() {
+            ["ZELLIJ"] = "0",
+            ["TERM_PROGRAM"] = "WezTerm",
+            ["WEZTERM_PANE"] = "0",
+            ["WT_SESSION"] = "outer"
+        };
+        TerminalInfo before = TerminalChecker.CheckTerminal(pane);
+        Assert.Equal(Terminals.Zellij, before.Terminal);
+        Assert.Equal([ImageProtocol.Blocks], before.Protocol);
+        // Zellij forwards Kitty and advertises Sixel when its window supports them; a passed-on
+        // host identity does not bring back protocols such as OSC 1337.
+        Compatibility.CreateQueryTransport = () => new FakeTransport("\x1bP>|WezTerm 20251111\x1b\\\x1b_Gi=31;OK\x1b\\\x1b[?62;4c");
+        Compatibility.EnsureRuntimeProbe();
+        TerminalInfo after = TerminalChecker.CheckTerminal(pane);
+        Assert.Equal(Terminals.Zellij, after.Terminal);
+        Assert.Contains(ImageProtocol.Sixel, after.Protocol);
+        Assert.Contains(ImageProtocol.KittyGraphicsProtocol, after.Protocol);
+        Assert.DoesNotContain(ImageProtocol.InlineImageProtocol, after.Protocol);
     }
     [Fact]
     public void VsCodeWithoutSixelInDaHasNoInlineImagesEither() {

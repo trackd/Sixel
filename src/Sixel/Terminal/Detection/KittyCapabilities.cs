@@ -67,7 +67,7 @@ public sealed class KittyCapabilities {
         CapabilitySupport directSupport = direct switch {
             true => CapabilitySupport.Supported,
             false => CapabilitySupport.Unsupported,
-            null when terminal is Terminals.Kitty or Terminals.Ghostty => CapabilitySupport.Supported,
+            null when terminal is Terminals.Kitty or Terminals.Ghostty or Terminals.Rex => CapabilitySupport.Supported,
             _ => CapabilitySupport.Unknown
         };
         KittyCapabilities result = new KittyCapabilities {
