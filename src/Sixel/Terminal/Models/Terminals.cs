@@ -1,4 +1,4 @@
-﻿namespace Sixel.Terminal.Models;
+namespace Sixel.Terminal.Models;
 
 /// <summary>
 /// known terminals
@@ -18,5 +18,15 @@ public enum Terminals {
     xterm,
     mlterm,
     Contour,
-    unknown
+    unknown,
+    // Append new identities to preserve the numeric values of existing members.
+    Foot,
+    Konsole,
+    Vte,
+    AppleTerminal,
+    Hyper,
+    Tabby,
+    Warp,
+    Terminology,
+    Rxvt
 };

@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Text;
 using System.Text.RegularExpressions;
 using Sixel.Protocols;
+using Sixel.Terminal.Models;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Formats.Gif;
 using SixLabors.ImageSharp.PixelFormats;
@@ -30,7 +31,9 @@ public sealed partial class KittyPreviewTests {
             Assert.EndsWith(index + 1 < packets.Count ? "m=1" : "m=0", header);
             Assert.Contains("q=2", header);
             Assert.InRange(packets[index].Groups["data"].Length, 1, 4096);
-            if (index > 0) Assert.StartsWith("q=2,m=", header);
+            if (index > 0) {
+                Assert.StartsWith("q=2,m=", header);
+            }
         }
         Assert.Equal(source, Decode(packets));
     }
@@ -84,8 +87,9 @@ public sealed partial class KittyPreviewTests {
     [Theory]
     [InlineData("aAcCnNiIpPqQrRxXyYzZfF")]
     public void EveryDeleteSelectorPreservesCase(string selectors) {
-        foreach (char selector in selectors)
+        foreach (char selector in selectors) {
             Assert.Contains("d=" + selector, KittyProtocol.Encode(["a=d", "d=" + selector, "i=1"]));
+        }
     }
 
     [Theory]
@@ -125,15 +129,15 @@ public sealed partial class KittyPreviewTests {
     [InlineData(0, 2, 80, 40, 8, 2)]
     [InlineData(3, 2, 30, 15, 3, 1)]
     public void SizingPreservesAspectRatioWithinCellConstraints(int width, int height, int pixelsWide, int pixelsHigh, int columns, int rows) {
-        using var image = new Image<Rgba32>(40, 20);
-        using var input = new MemoryStream();
+        using Image<Rgba32> image = new Image<Rgba32>(40, 20);
+        using MemoryStream input = new MemoryStream();
         image.SaveAsPng(input);
         input.Position = 0;
-        var result = KittyImage.Encode(input, new KittyImageOptions { Width = width, Height = height });
+        (string Text, ImageSize Cells, Size Pixels) result = KittyImage.Encode(input, new KittyImageOptions { Width = width, Height = height });
         Assert.Equal(new Size(pixelsWide, pixelsHigh), result.Pixels);
         Assert.Equal(columns, result.Cells.Width);
         Assert.Equal(rows, result.Cells.Height);
-        using var decoded = Image.Load<Rgba32>(Decode(Packets(result.Text)));
+        using Image<Rgba32> decoded = Image.Load<Rgba32>(Decode(Packets(result.Text)));
         Assert.Equal(result.Pixels, decoded.Size);
     }
 
@@ -143,12 +147,13 @@ public sealed partial class KittyPreviewTests {
     [InlineData(60, true, 'T')]
     [InlineData(60, false, 't')]
     public void KittyOutputHasNoCursorSuffixAndHonorsExplicitNoMove(int height, bool noMove, char action) {
-        using var image = new Image<Rgba32>(20, height);
-        using var source = new MemoryStream();
+        using Image<Rgba32> image = new Image<Rgba32>(20, height);
+        using MemoryStream source = new MemoryStream();
         image.SaveAsPng(source);
         source.Position = 0;
-        var result = KittyImage.Encode(source, new KittyImageOptions {
-            NoCursorMove = noMove, Action = action
+        (string Text, ImageSize Cells, Size Pixels) result = KittyImage.Encode(source, new KittyImageOptions {
+            NoCursorMove = noMove,
+            Action = action
         });
         string header = Packets(result.Text)[0].Groups["header"].Value;
         Assert.Equal(noMove, header.Split(',').Contains("C=1"));
@@ -161,9 +166,9 @@ public sealed partial class KittyPreviewTests {
         byte[] original = Enumerable.Range(0, 9000).Select(value => (byte)value).ToArray();
         MatchCollection packets = Packets(KittyProtocol.Encode(["f=100", "o=z"], original));
         Assert.Contains("S=9000", packets[0].Groups["header"].Value);
-        using var compressed = new MemoryStream(Decode(packets));
-        using var inflater = new ZLibStream(compressed, CompressionMode.Decompress);
-        using var expanded = new MemoryStream();
+        using MemoryStream compressed = new MemoryStream(Decode(packets));
+        using ZLibStream inflater = new ZLibStream(compressed, CompressionMode.Decompress);
+        using MemoryStream expanded = new MemoryStream();
         inflater.CopyTo(expanded);
         Assert.Equal(original, expanded.ToArray());
     }
@@ -180,11 +185,11 @@ public sealed partial class KittyPreviewTests {
     [InlineData(32)]
     [InlineData(100)]
     public void ImageFormatsPreservePixelsAndPartialCellGeometry(int format) {
-        using var image = new Image<Rgba32>(11, 21, new Rgba32(12, 34, 56, 78));
-        using var input = new MemoryStream();
+        using Image<Rgba32> image = new Image<Rgba32>(11, 21, new Rgba32(12, 34, 56, 78));
+        using MemoryStream input = new MemoryStream();
         image.SaveAsPng(input);
         input.Position = 0;
-        var result = KittyImage.Encode(input, new KittyImageOptions { Format = format });
+        (string Text, ImageSize Cells, Size Pixels) result = KittyImage.Encode(input, new KittyImageOptions { Format = format });
         Assert.Equal(11, result.Pixels.Width);
         Assert.Equal(21, result.Pixels.Height);
         Assert.Equal(2, result.Cells.Width);
@@ -194,37 +199,39 @@ public sealed partial class KittyPreviewTests {
         Assert.DoesNotContain(",r=", packets[0].Groups["header"].Value);
         byte[] pixels = Decode(packets);
         if (format == 100) {
-            using var decoded = Image.Load<Rgba32>(pixels);
+            using Image<Rgba32> decoded = Image.Load<Rgba32>(pixels);
             Assert.Equal(image[0, 0], decoded[0, 0]);
             Assert.Equal(image.Size, decoded.Size);
         }
         else {
             Assert.Equal(11 * 21 * (format / 8), pixels.Length);
             Assert.Equal(new byte[] { 12, 34, 56 }, pixels.Take(3));
-            if (format == 32) Assert.Equal(78, pixels[3]);
+            if (format == 32) {
+                Assert.Equal(78, pixels[3]);
+            }
         }
         Assert.True(input.CanRead);
     }
 
     [Fact]
     public void AnimationUsesFullFramesExactDelaysAndLoopControls() {
-        using var image = new Image<Rgba32>(2, 2, new Rgba32(255, 0, 0));
+        using Image<Rgba32> image = new Image<Rgba32>(2, 2, new Rgba32(255, 0, 0));
         image.Frames.RootFrame.Metadata.GetGifMetadata().FrameDelay = 7;
-        using var second = new Image<Rgba32>(2, 2, new Rgba32(0, 255, 0));
+        using Image<Rgba32> second = new Image<Rgba32>(2, 2, new Rgba32(0, 255, 0));
         second.Frames.RootFrame.Metadata.GetGifMetadata().FrameDelay = 0;
         image.Frames.AddFrame(second.Frames.RootFrame);
         image.Metadata.GetGifMetadata().RepeatCount = 2;
-        using var input = new MemoryStream();
+        using MemoryStream input = new MemoryStream();
         image.SaveAsGif(input);
         input.Position = 0;
-        var result = KittyImage.Encode(input, new KittyImageOptions { ImageId = 9, Animate = true });
+        (string Text, ImageSize Cells, Size Pixels) result = KittyImage.Encode(input, new KittyImageOptions { ImageId = 9, Animate = true });
         Match[] packets = Packets(result.Text).Cast<Match>().ToArray();
         Assert.Equal(4, packets.Length);
         Assert.Contains("r=1,z=70", packets[1].Groups["header"].Value);
         // A 0 cs GIF delay plays at 100 ms (browser behaviour), never as a hidden gapless frame (z=-1).
         Assert.Contains("a=f,i=9,q=2,t=d,f=100,X=1,z=100", packets[2].Groups["header"].Value);
         Assert.Contains("s=3,v=3", packets[3].Groups["header"].Value);
-        using var decoded = Image.Load<Rgba32>(Convert.FromBase64String(packets[2].Groups["data"].Value));
+        using Image<Rgba32> decoded = Image.Load<Rgba32>(Convert.FromBase64String(packets[2].Groups["data"].Value));
         Assert.Equal(new Rgba32(0, 255, 0), decoded[0, 0]);
     }
 

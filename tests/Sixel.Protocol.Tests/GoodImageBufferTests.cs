@@ -1,5 +1,6 @@
 using Sixel.Protocols;
 using Sixel.Terminal;
+using Sixel.Terminal.Models;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 using Xunit;
@@ -11,16 +12,16 @@ public sealed class GoodImageBufferTests {
     [InlineData(true)]
     [InlineData(false)]
     public void PassthroughPreservesOffsetPngAndCallerStream(bool exposed) {
-        using var image = new Image<Rgba32>(3, 2, new Rgba32(12, 34, 56));
-        using var encoded = new MemoryStream();
+        using Image<Rgba32> image = new Image<Rgba32>(3, 2, new Rgba32(12, 34, 56));
+        using MemoryStream encoded = new MemoryStream();
         image.SaveAsPng(encoded);
         byte[] png = encoded.ToArray();
         byte[] padded = new byte[png.Length + 19];
         png.CopyTo(padded, 7);
-        using var source = new MemoryStream(padded, 7, png.Length, false, exposed);
+        using MemoryStream source = new MemoryStream(padded, 7, png.Length, false, exposed);
         source.Position = 5;
 
-        var result = GoodImage.Encode(source, new GoodImageOptions { Passthrough = true });
+        (string Text, ImageSize Cells, Size Pixels) result = GoodImage.Encode(source, new GoodImageOptions { Passthrough = true });
 
         int start = result.Text.IndexOf(";!", StringComparison.Ordinal) + 2;
         Assert.Equal(png, Convert.FromBase64String(result.Text[start..^2]));
@@ -33,7 +34,7 @@ public sealed class GoodImageBufferTests {
     [Fact]
     public void ExposedBufferIsReusedWithoutCopyingOrIncludingSpareCapacity() {
         byte[] bytes = [99, 1, 2, 3, 99];
-        using var source = new MemoryStream(bytes, 1, 3, false, true);
+        using MemoryStream source = new MemoryStream(bytes, 1, 3, false, true);
 
         ArraySegment<byte> result = GoodImage.ReadBuffer(source);
 
@@ -45,7 +46,7 @@ public sealed class GoodImageBufferTests {
 
     [Fact]
     public void ForwardOnlyShortReadsAreCopiedExactlyAndRemainOpen() {
-        using var source = new ShortReadStream();
+        using ShortReadStream source = new ShortReadStream();
         ArraySegment<byte> result = GoodImage.ReadBuffer(source);
         Assert.Equal(new byte[] { 1, 2, 3, 4, 5 }, result.AsSpan().ToArray());
         Assert.True(source.CanRead);
@@ -53,7 +54,7 @@ public sealed class GoodImageBufferTests {
 
     [Fact]
     public void MemoryStreamSubclassReadBehaviorIsNotBypassed() {
-        using var source = new TransformingStream();
+        using TransformingStream source = new TransformingStream();
         ArraySegment<byte> result = GoodImage.ReadBuffer(source);
         Assert.Equal(new byte[] { 9, 8, 7 }, result.AsSpan().ToArray());
         Assert.True(source.WasRead);
@@ -62,7 +63,8 @@ public sealed class GoodImageBufferTests {
 
     private sealed class TransformingStream : MemoryStream {
         internal bool WasRead { get; private set; }
-        internal TransformingStream() : base([1, 2, 3], 0, 3, false, true) { }
+        internal TransformingStream() : base([1, 2, 3], 0, 3, false, true) {
+        }
         public override void CopyTo(Stream destination, int bufferSize) {
             WasRead = true;
             destination.Write(new byte[] { 9, 8, 7 });
@@ -77,7 +79,9 @@ public sealed class GoodImageBufferTests {
         public override long Length => throw new NotSupportedException();
         public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
         public override int Read(byte[] buffer, int offset, int count) {
-            if (position == 5 || count == 0) return 0;
+            if (position == 5 || count == 0) {
+                return 0;
+            }
             buffer[offset] = (byte)++position;
             return 1;
         }

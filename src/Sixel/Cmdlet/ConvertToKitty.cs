@@ -3,14 +3,18 @@ using System.Text;
 using Sixel.Protocols;
 using Sixel.Terminal;
 using Sixel.Terminal.Models;
+#if NET472
+using Size = System.Drawing.Size;
+#else
+using Size = SixLabors.ImageSharp.Size;
+#endif
 
 namespace Sixel.Cmdlet;
 
 /// <summary>Preview Kitty graphics converter; existing ConvertTo-Sixel behavior is independent.</summary>
 [Cmdlet(VerbsData.ConvertTo, "Kitty", DefaultParameterSetName = "Path")]
 [OutputType(typeof(string))]
-public sealed class ConvertKittyCmdlet : PSCmdlet {
-    private readonly ImageDownload download = new();
+public sealed class ConvertKittyCmdlet : ImageInputCmdletBase {
 
     [Parameter(Mandatory = true, Position = 0, ValueFromPipelineByPropertyName = true, ParameterSetName = "Path")]
     [Alias("FullName")]
@@ -165,77 +169,103 @@ public sealed class ConvertKittyCmdlet : PSCmdlet {
     [Parameter(ParameterSetName = "Reference")]
     public string[] Control { get; set; } = [];
 
-    protected override void ProcessRecord() {
-        Stream? source = null;
-        try {
-            if (ChunkSize % 4 != 0) throw new ArgumentException("ChunkSize must be a multiple of four.");
-            TerminalExecution.Prepare(this, Force.IsPresent);
-            KittyCapabilities capabilities = Compatibility.GetKittyCapabilities();
-            if (ParameterSetName == "Command") {
-                if (!KittyProtocol.IsFeatureQuery(Command))
-                    capabilities.Validate(Command, animate: false, placeholder: false, Force.IsPresent);
-                WriteObject(KittyProtocol.Encode(Command, Payload, Tmux.IsPresent, ChunkSize));
-                return;
+    protected override void ProcessImageRecord() {
+        if (ChunkSize % 4 != 0) {
+            throw new ArgumentException("ChunkSize must be a multiple of four.");
+        }
+        TerminalExecution.Prepare(this, Force.IsPresent);
+        KittyCapabilities capabilities = Compatibility.GetKittyCapabilities();
+        if (ParameterSetName == "Command") {
+            if (!KittyProtocol.IsFeatureQuery(Command)) {
+                capabilities.Validate(Command, animate: false, placeholder: false, Force.IsPresent);
             }
-            int format = Format.ToUpperInvariant() switch { "RGB" => 24, "RGBA" => 32, _ => 100 };
-            char action = Action.ToUpperInvariant() switch { "TRANSMIT" => 't', "QUERY" => 'q', "FRAME" => 'f', _ => 'T' };
-            // A query exists to get a reply; q=2 would suppress it.
-            if (action == 'q' && !MyInvocation.BoundParameters.ContainsKey(nameof(Quiet)))
-                Quiet = 0;
-            if (ParameterSetName == "Reference") {
-                if (action != 'T' && (Width != 0 || Height != 0))
-                    throw new ArgumentException("Reference Width/Height apply only to TransmitAndDisplay. Use -Control for frame coordinates.");
-                var controls = new List<string> { "a=" + action, "t=" + (Medium.ToUpperInvariant() switch { "TEMPORARYFILE" => 't', "SHAREDMEMORY" => 's', _ => 'f' }), KittyImage.Number('f', format), KittyImage.Number('q', Quiet) };
-                if (ImageId != 0) controls.Add(KittyImage.Number('i', ImageId));
-                if (ImageNumber != 0) controls.Add(KittyImage.Number('I', ImageNumber));
-                if (PlacementId != 0) controls.Add(KittyImage.Number('p', PlacementId));
-                if (Width != 0) controls.Add(KittyImage.Number('c', Width));
-                if (Height != 0) controls.Add(KittyImage.Number('r', Height));
-                if (NoCursorMove.IsPresent) controls.Add("C=1");
-                controls.AddRange(Control);
-                capabilities.Validate(controls, animate: false, placeholder: false, Force.IsPresent);
-                WriteObject(KittyProtocol.Encode(controls, Encoding.UTF8.GetBytes(Reference!), Tmux.IsPresent));
-                return;
+            WriteObject(KittyProtocol.Encode(Command, Payload, Tmux.IsPresent, ChunkSize));
+            return;
+        }
+        int format = Format.ToUpperInvariant() switch {
+            "RGB" => 24,
+            "RGBA" => 32,
+            _ => 100
+        };
+        char action = Action.ToUpperInvariant() switch {
+            "TRANSMIT" => 't',
+            "QUERY" => 'q',
+            "FRAME" => 'f',
+            _ => 'T'
+        };
+        // A query exists to get a reply; q=2 would suppress it.
+        if (action == 'q' && !MyInvocation.BoundParameters.ContainsKey(nameof(Quiet))) {
+            Quiet = 0;
+        }
+        if (ParameterSetName == "Reference") {
+            if (action != 'T' && (Width != 0 || Height != 0)) {
+                throw new ArgumentException("Reference Width/Height apply only to TransmitAndDisplay. Use -Control for frame coordinates.");
             }
-            var featureControls = new List<string>(Control) { "a=" + action };
-            if (ImageNumber != 0) featureControls.Add(KittyImage.Number('I', ImageNumber));
-            capabilities.Validate(featureControls, Animate.IsPresent, UnicodePlaceholder.IsPresent, Force.IsPresent);
-            switch (ParameterSetName) {
-                case "Path": source = File.OpenRead(SessionState.Path.GetUnresolvedProviderPathFromPSPath(Path)); break;
-                case "Stream": source = Stream; break;
-                case "Base64": source = new MemoryStream(Compatibility.DecodeBase64(Base64!)); break;
-                case "Url":
-                    source = download.Read(Url, Timeout);
-                    break;
-            }
-            if (source is null) throw new ArgumentException("An image source is required.");
-            if (source.CanSeek) source.Position = 0;
-            CellSize cached = Compatibility.GetCellSize();
-            var options = new KittyImageOptions {
-                Width = Width, Height = Height, Format = format, Action = action,
-                ImageId = ImageId, ImageNumber = ImageNumber, PlacementId = PlacementId, Quiet = Quiet,
-                Compress = Compress.IsPresent, Animate = Animate.IsPresent, Placeholder = UnicodePlaceholder.IsPresent,
-                NoCursorMove = NoCursorMove.IsPresent, Tmux = Tmux.IsPresent, ChunkSize = ChunkSize, Control = Control,
-                Cell = new CellSize { PixelWidth = CellWidth == 0 ? cached.PixelWidth : CellWidth, PixelHeight = CellHeight == 0 ? cached.PixelHeight : CellHeight }
+            char medium = Medium.ToUpperInvariant() switch {
+                "TEMPORARYFILE" => 't',
+                "SHAREDMEMORY" => 's',
+                _ => 'f'
             };
-            var encoded = KittyImage.Encode(source, options);
-            var output = PSObject.AsPSObject(encoded.Text);
-            output.Properties.Add(new PSNoteProperty("Width", encoded.Cells.Width));
-            output.Properties.Add(new PSNoteProperty("Height", encoded.Cells.Height));
-            output.Properties.Add(new PSNoteProperty("PixelWidth", encoded.Pixels.Width));
-            output.Properties.Add(new PSNoteProperty("PixelHeight", encoded.Pixels.Height));
-            output.Properties.Add(new PSNoteProperty("ImageId", ImageId));
-            if (action == 'T' && !NoCursorMove.IsPresent && !UnicodePlaceholder.IsPresent && !Tmux.IsPresent && Control.Length == 0)
-                ImageFormatting.Mark(output);
-            WriteObject(output);
+            List<string> controls = [
+                "a=" + action,
+                "t=" + medium,
+                KittyImage.Number('f', format),
+                KittyImage.Number('q', Quiet)
+            ];
+            if (ImageId != 0) {
+                controls.Add(KittyImage.Number('i', ImageId));
+            }
+            if (ImageNumber != 0) {
+                controls.Add(KittyImage.Number('I', ImageNumber));
+            }
+            if (PlacementId != 0) {
+                controls.Add(KittyImage.Number('p', PlacementId));
+            }
+            if (Width != 0) {
+                controls.Add(KittyImage.Number('c', Width));
+            }
+            if (Height != 0) {
+                controls.Add(KittyImage.Number('r', Height));
+            }
+            if (NoCursorMove.IsPresent) {
+                controls.Add("C=1");
+            }
+            controls.AddRange(Control);
+            capabilities.Validate(controls, animate: false, placeholder: false, Force.IsPresent);
+            WriteObject(KittyProtocol.Encode(controls, Encoding.UTF8.GetBytes(Reference!), Tmux.IsPresent));
+            return;
         }
-        catch (Exception exception) when (exception is not PipelineStoppedException) {
-            WriteError(new ErrorRecord(exception, "ConvertKittyCmdlet", ErrorCategory.InvalidData, MyInvocation.BoundParameters));
+        List<string> featureControls = new List<string>(Control) { "a=" + action };
+        if (ImageNumber != 0) {
+            featureControls.Add(KittyImage.Number('I', ImageNumber));
         }
-        finally {
-            if (ParameterSetName != "Stream") source?.Dispose();
+        capabilities.Validate(featureControls, Animate.IsPresent, UnicodePlaceholder.IsPresent, Force.IsPresent);
+        Stream source = OpenImage(Path, Stream, Url, Base64, Timeout);
+        KittyImageOptions options = new KittyImageOptions {
+            Width = Width,
+            Height = Height,
+            Format = format,
+            Action = action,
+            ImageId = ImageId,
+            ImageNumber = ImageNumber,
+            PlacementId = PlacementId,
+            Quiet = Quiet,
+            Compress = Compress.IsPresent,
+            Animate = Animate.IsPresent,
+            Placeholder = UnicodePlaceholder.IsPresent,
+            NoCursorMove = NoCursorMove.IsPresent,
+            Tmux = Tmux.IsPresent,
+            ChunkSize = ChunkSize,
+            Control = Control,
+            Cell = ResolveCell(CellWidth, CellHeight)
+        };
+        (string Text, ImageSize Cells, Size Pixels) encoded = KittyImage.Encode(source, options);
+        PSObject output = ImageOutput(encoded.Text, encoded.Cells, encoded.Pixels.Width, encoded.Pixels.Height);
+        output.Properties.Add(new PSNoteProperty("ImageId", ImageId));
+        if (action == 'T' && !NoCursorMove.IsPresent && !UnicodePlaceholder.IsPresent && !Tmux.IsPresent && Control.Length == 0) {
+            ImageFormatting.Mark(output);
         }
+        WriteObject(output);
     }
 
-    protected override void StopProcessing() => download.Stop();
 }

@@ -1,6 +1,6 @@
 // AssemblyLoadContext won't work in net472 so we conditionally compile this
 // for net5.0 or greater.
-// 5.1 uses => src/Sixel/Helpers/ModuleAssemblyInitializer.cs
+// 5.1 uses => src/Sixel/ModuleLoading/ModuleAssemblyInitializer.cs
 #if NET5_0_OR_GREATER
 using System.IO;
 using System.Reflection;

@@ -40,14 +40,18 @@ public sealed class ShowSixelGifCmdlet : PSCmdlet {
     public long HistoryId { get; set; } = -1;
     protected override void ProcessRecord() {
         try {
-            if (Gif is null) return;
+            if (Gif is null) {
+                return;
+            }
             (Guid Runspace, long HistoryId) current = (Runspace.DefaultRunspace?.InstanceId ?? Guid.Empty, HistoryId);
             // Consecutive GIFs share the blank row the previous one left below itself.
             // Without a history id there is no way to tell, so always lead with a blank row.
             bool leadingBlankLine = HistoryId < 0 || current != s_lastPlayed;
             using CancellationTokenSource cancellation = new();
             lock (cancellationLock) {
-                if (stopped) return;
+                if (stopped) {
+                    return;
+                }
                 activeCancellation = cancellation;
             }
             // Handle Ctrl+C
@@ -62,7 +66,9 @@ public sealed class ShowSixelGifCmdlet : PSCmdlet {
             }
             finally {
                 Console.CancelKeyPress -= handler;
-                lock (cancellationLock) { activeCancellation = null; }
+                lock (cancellationLock) {
+                    activeCancellation = null;
+                }
             }
         }
         catch (Exception ex) when (ex is not PipelineStoppedException) {

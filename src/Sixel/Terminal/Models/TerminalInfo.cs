@@ -1,4 +1,4 @@
-﻿namespace Sixel.Terminal.Models;
+namespace Sixel.Terminal.Models;
 
 public class TerminalInfo {
     public Terminals Terminal { get; set; }

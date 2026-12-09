@@ -1,6 +1,4 @@
 namespace Sixel.Terminal.Models;
-
-
 /// <summary>
 /// Represents the size of a terminal cell in pixels for Sixel rendering.
 /// </summary>

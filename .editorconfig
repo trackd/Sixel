@@ -36,40 +36,21 @@ insert_final_newline = true
 
 [*.cs]
 
-# Set severity for all analyzers that are enabled by default (https://docs.microsoft.com/en-us/visualstudio/code-quality/use-roslyn-analyzers?view=vs-2022#set-rule-severity-of-multiple-analyzer-rules-at-once-in-an-editorconfig-file)
-dotnet_analyzer_diagnostic.category-roslynator.severity = default|none|silent|suggestion|warning|error
-
-# Enable/disable all analyzers by default
-# NOTE: This option can be used only in .roslynatorconfig file
-roslynator_analyzers.enabled_by_default = true
-
-# Set severity for a specific analyzer
-# dotnet_diagnostic.<ANALYZER_ID>.severity = default|none|silent|suggestion|warning|error
-
-# Enable/disable all refactorings
-roslynator_refactorings.enabled = true
-
-# Enable/disable specific refactoring
-# roslynator_refactoring.<REFACTORING_NAME>.enabled = true|false
-
-# Enable/disable all compiler diagnostic fixes
-roslynator_compiler_diagnostic_fixes.enabled = true
-
-# Enable/disable specific compiler diagnostic fix
-# roslynator_compiler_diagnostic_fix.<COMPILER_DIAGNOSTIC_ID>.enabled = true|false
-
+# SDK analyzer settings; Roslynator is no longer a project dependency.
 # Sort using directives with System.* first
 dotnet_sort_system_directives_first = true
 
-# Default analyzer severity for most rules: suggestion (non-breaking for local dev)
-dotnet_analyzer_diagnostic.severity = suggestion
-
 # categories: sensible defaults for repository quality
-# Style: formatting and stylistic suggestions
-dotnet_analyzer_diagnostic.category-Style.severity = warning
+# Style is opt-in below; do not turn every possible rewrite into an editor warning.
+dotnet_analyzer_diagnostic.category-Style.severity = none
 
 # Performance: high-value performance rules treated as errors (e.g. hot-path logging)
 dotnet_analyzer_diagnostic.category-Performance.severity = error
+# Keep actionable span and guard recommendations, including shared framework code.
+dotnet_diagnostic.CA1846.severity = warning
+dotnet_diagnostic.CA1510.severity = warning
+dotnet_diagnostic.CA1512.severity = warning
+dotnet_diagnostic.CA1513.severity = warning
 
 # Naming: recommendations; keep as suggestions to avoid developer friction
 dotnet_analyzer_diagnostic.category-Naming.severity = suggestion
@@ -99,71 +80,92 @@ dotnet_analyzer_diagnostic.category-Security.severity = error
 dotnet_analyzer_diagnostic.category-Usage.severity = warning
 
 # Modern C# style preferences (good defaults for .NET 10)
-csharp_style_namespace_declarations = file_scoped
-csharp_style_implicit_object_creation = true
-csharp_style_target_typed_new_expression = true
-csharp_style_pattern_matching_over_is_with_cast_check = true
-csharp_style_prefer_not_pattern = true
+csharp_style_namespace_declarations = file_scoped:suggestion
+csharp_style_implicit_object_creation_when_type_is_apparent = true:suggestion
+csharp_style_pattern_matching_over_is_with_cast_check = true:suggestion
+csharp_style_prefer_not_pattern = true:suggestion
+csharp_style_prefer_extended_property_pattern = true:suggestion
 
-csharp_style_pattern_matching_over_as_with_null_check = true
+csharp_style_pattern_matching_over_as_with_null_check = true:suggestion
 csharp_style_inlined_variable_declaration = true
 csharp_style_throw_expression = true
-csharp_style_prefer_switch_expression = true
+# Keep switch arms on separate lines and avoid automatic expression rewrites.
+csharp_style_prefer_switch_expression = false
 csharp_prefer_simple_using_statement = true
-csharp_style_prefer_pattern_matching = true
 dotnet_style_operator_placement_when_wrapping = end_of_line
+
+# Keep readable control flow. These rules must not suggest nested ternary chains.
+dotnet_style_prefer_conditional_expression_over_assignment = false
+dotnet_style_prefer_conditional_expression_over_return = false
+dotnet_diagnostic.IDE0045.severity = none
+dotnet_diagnostic.IDE0046.severity = none
+
+# Prefer collections without changing their concrete runtime type.
+dotnet_style_prefer_collection_expression = when_types_exactly_match:suggestion
+dotnet_diagnostic.IDE0300.severity = suggestion
+dotnet_diagnostic.IDE0301.severity = suggestion
+dotnet_diagnostic.IDE0302.severity = suggestion
+dotnet_diagnostic.IDE0303.severity = suggestion
+dotnet_diagnostic.IDE0304.severity = suggestion
+dotnet_diagnostic.IDE0305.severity = suggestion
+dotnet_diagnostic.IDE0306.severity = suggestion
+
+# Keep useful pattern matching, namespaces and formatting.
+dotnet_diagnostic.IDE0020.severity = suggestion
+dotnet_diagnostic.IDE0038.severity = suggestion
+dotnet_diagnostic.IDE0083.severity = suggestion
+dotnet_diagnostic.IDE0150.severity = suggestion
+dotnet_diagnostic.IDE0170.severity = suggestion
+dotnet_diagnostic.IDE0066.severity = none
+dotnet_diagnostic.IDE0161.severity = suggestion
+dotnet_diagnostic.IDE0065.severity = suggestion
+dotnet_diagnostic.IDE0055.severity = warning
 
 # # Prefer pattern-matching null checks (`is null` / `is not null`) over `== null` or ReferenceEquals
 dotnet_style_prefer_is_null_check_over_reference_equality_method = true
-dotnet_diagnostic.IDE0041.severity = warning
+dotnet_diagnostic.IDE0041.severity = suggestion
 # Also enable related null-check simplification rules
-dotnet_diagnostic.IDE0029.severity = warning
-dotnet_diagnostic.IDE0030.severity = warning
-dotnet_diagnostic.IDE0270.severity = warning
-dotnet_diagnostic.IDE0019.severity = warning
+dotnet_diagnostic.IDE0029.severity = suggestion
+dotnet_diagnostic.IDE0030.severity = suggestion
+dotnet_diagnostic.IDE0270.severity = suggestion
+dotnet_diagnostic.IDE0019.severity = suggestion
 
-# Prefer var when the type is apparent (modern and concise)
-# how does this work with IDE0007?
-# var and explicit typing preferences
-csharp_style_var_for_built_in_types = false:none
-csharp_style_var_when_type_is_apparent = true:suggestion
-csharp_style_var_elsewhere = false:suggestion
-# csharp_style_var_when_type_is_apparent = true
+# Prefer explicit types consistently; var is reserved for types that cannot be named.
+csharp_style_var_for_built_in_types = false:warning
+csharp_style_var_when_type_is_apparent = false:warning
+csharp_style_var_elsewhere = false:warning
+dotnet_diagnostic.IDE0007.severity = none
+dotnet_diagnostic.IDE0008.severity = warning
 
 # # Expression-bodied members where concise
-csharp_style_expression_bodied_methods = when_on_single_line
-csharp_style_expression_bodied_properties = when_on_single_line
-
-# # Naming conventions (kept as suggestions)
-# dotnet_naming_rule.private_fields_should_be_camel_case.severity = suggestion
-# dotnet_naming_rule.private_fields_should_be_camel_case.symbols = private_fields
-# dotnet_naming_rule.private_fields_should_be_camel_case.style = camel_case_underscore
-# dotnet_naming_symbols.private_fields.applicable_kinds = field
-# dotnet_naming_symbols.private_fields.applicable_accessibilities = private
-# dotnet_naming_style.camel_case_underscore.capitalization = camel_case
-# dotnet_naming_style.camel_case_underscore.required_prefix = _
-# csharp_style_unused_value_expression_statement_preference = discard_variable
-
+csharp_style_expression_bodied_methods = when_on_single_line:suggestion
+csharp_style_expression_bodied_properties = when_on_single_line:suggestion
+csharp_style_expression_bodied_accessors = when_on_single_line:suggestion
 
 # Helpful IDE rules as suggestions so dotnet-format can apply fixes
-dotnet_diagnostic.IDE0005.severity = suggestion   # Remove unnecessary usings
-dotnet_diagnostic.IDE0059.severity = suggestion   # Unused assignment
-dotnet_diagnostic.IDE0051.severity = suggestion   # Unused private members
-dotnet_diagnostic.IDE0060.severity = suggestion   # Unused parameters
-dotnet_diagnostic.IDE0058.severity = suggestion   # Expression value is never used
-dotnet_diagnostic.IDE0130.severity = suggestion   # Use 'new' expression where possible (target-typed new)
-csharp_style_unused_value_expression_statement_preference = discard_variable
-# Nullable reference types - enabled as suggestions; project opt-in controls runtime enforcement
-nullable = enable
+# Remove unnecessary usings and assignments; report unused private members/parameters.
+dotnet_diagnostic.IDE0005.severity = suggestion
+dotnet_diagnostic.IDE0059.severity = suggestion
+dotnet_diagnostic.IDE0051.severity = suggestion
+dotnet_diagnostic.IDE0060.severity = suggestion
+# Nullable analysis is controlled by each project's Nullable MSBuild property.
 csharp_style_prefer_primary_constructors = false
 
 # Formatting / newline preferences
 # prefer Stroustrup
-csharp_new_line_before_open_brace = false
+csharp_new_line_before_open_brace = none
 csharp_new_line_before_else = true
 csharp_new_line_before_catch = true
 csharp_new_line_before_finally = true
-csharp_prefer_braces = when_multiline
+csharp_prefer_braces = true:warning
+dotnet_diagnostic.IDE0011.severity = warning
+# Keep intentional protocol fallback arms; do not scaffold throwing enum cases.
+dotnet_diagnostic.IDE0072.severity = none
+# Public namespaces intentionally need not follow their source-folder names.
+dotnet_diagnostic.IDE0130.severity = none
+# Keep auto-properties such as { get; set; } compact, but split multiple statements.
+csharp_preserve_single_line_blocks = true
+csharp_preserve_single_line_statements = false
 # Indentation preferences
 csharp_indent_block_contents = true
 csharp_indent_braces = false
@@ -176,3 +178,8 @@ csharp_indent_labels = one_less_than_current
 
 # Using directive placement
 csharp_using_directive_placement = outside_namespace
+
+# These declarations are shared with net472. Keep their runtime marshalling;
+# do not suggest a LibraryImport migration just for the modern target.
+[src/Sixel/{Protocols/Kitty/KittyTransfer,Terminal/IO/QueryInputMode}.cs]
+dotnet_diagnostic.SYSLIB1054.severity = none

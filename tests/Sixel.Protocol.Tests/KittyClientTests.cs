@@ -1,5 +1,8 @@
+using System.IO.Compression;
 using System.IO.MemoryMappedFiles;
 using System.Runtime.InteropServices;
+using System.Text;
+using Microsoft.Win32.SafeHandles;
 using Sixel.Protocols;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
@@ -34,8 +37,8 @@ public sealed class KittyClientTests {
 
     [Fact]
     public void SessionFeatureQueriesCorrelateWithoutPlacementOrOwnership() {
-        var written = new List<string>();
-        using (var session = new KittySession(written.Add, (request, _) => {
+        List<string> written = new List<string>();
+        using (KittySession session = new KittySession(written.Add, (request, _) => {
             Assert.Contains("a=q,i=42,e=p,p=1,q=0", request);
             return "\u001b_Gi=42,e=p;OK\u001b\\";
         })) {
@@ -49,7 +52,8 @@ public sealed class KittyClientTests {
 
     [Fact]
     public void SessionRejectsFeatureReplyForAnotherAction() {
-        using var session = new KittySession(_ => { }, (_, _) => "\u001b_Gi=42,e=f;OK\u001b\\");
+        using KittySession session = new KittySession(_ => {
+        }, (_, _) => "\u001b_Gi=42,e=f;OK\u001b\\");
         Assert.Throws<IOException>(() => session.Execute(["a=q", "i=42", "e=p"]));
     }
 
@@ -66,10 +70,10 @@ public sealed class KittyClientTests {
     [InlineData(4096)]
     public void SmallerPacketsAndWriterRoundTrip(int chunkSize) {
         byte[] payload = Enumerable.Range(0, 4000).Select(value => (byte)value).ToArray();
-        using var writer = new StringWriter();
+        using StringWriter writer = new StringWriter();
         KittyProtocol.WriteTo(writer, ["a=f", "i=42", "f=100"], payload, chunkSize: chunkSize);
         string[] packets = writer.ToString().Split("\u001b\\", StringSplitOptions.RemoveEmptyEntries);
-        var encoded = new System.Text.StringBuilder();
+        StringBuilder encoded = new System.Text.StringBuilder();
         foreach (string packet in packets) {
             Assert.Contains("a=f", packet);
             string data = packet.Substring(packet.IndexOf(';') + 1);
@@ -82,7 +86,7 @@ public sealed class KittyClientTests {
 
     [Fact]
     public void InvalidChunkSizeWritesNothing() {
-        using var writer = new StringWriter();
+        using StringWriter writer = new StringWriter();
         Assert.Throws<ArgumentOutOfRangeException>(() => KittyProtocol.WriteTo(writer, ["f=100"], [1], chunkSize: 7));
         Assert.Equal(string.Empty, writer.ToString());
     }
@@ -90,24 +94,25 @@ public sealed class KittyClientTests {
     [Fact]
     public void CompressedReferenceCarriesOriginalPngLength() {
         byte[] payload = Enumerable.Repeat((byte)17, 1000).ToArray();
-        using var transfer = KittyTransfer.CreateTemporaryFile(payload, compress: true);
+        using KittyTransfer transfer = KittyTransfer.CreateTemporaryFile(payload, compress: true);
         Assert.Contains("S=1000,o=z", transfer.Encode(["f=100"]));
-        using var compressed = File.OpenRead(transfer.Reference);
-        using var inflater = new System.IO.Compression.ZLibStream(compressed, System.IO.Compression.CompressionMode.Decompress);
-        using var decoded = new MemoryStream();
+        using FileStream compressed = File.OpenRead(transfer.Reference);
+        using ZLibStream inflater = new System.IO.Compression.ZLibStream(compressed, System.IO.Compression.CompressionMode.Decompress);
+        using MemoryStream decoded = new MemoryStream();
         inflater.CopyTo(decoded);
         Assert.Equal(payload, decoded.ToArray());
     }
 
     [Fact]
     public void ApngPosterIsNotIncludedInAnimation() {
-        using var image = new Image<Rgba32>(1, 1);
+        using Image<Rgba32> image = new Image<Rgba32>(1, 1);
         image.Frames.AddFrame(image.Frames.RootFrame);
         image.Frames.AddFrame(image.Frames.RootFrame);
         image.Metadata.GetPngMetadata().AnimateRootFrame = false;
-        for (int index = 0; index < 3; index++)
+        for (int index = 0; index < 3; index++) {
             image.Frames[index].Metadata.GetPngMetadata().FrameDelay = new Rational((uint)(index + 1), 10);
-        using var stream = new MemoryStream();
+        }
+        using MemoryStream stream = new MemoryStream();
         image.SaveAsPng(stream);
         stream.Position = 0;
         string encoded = KittyImage.Encode(stream, new KittyImageOptions { Animate = true, ImageId = 42 }).Text;
@@ -120,7 +125,7 @@ public sealed class KittyClientTests {
     [InlineData("i=4294967295,I=23,p=9;OK", true, null)]
     [InlineData("i=3;ENOENT:No such image", false, "ENOENT")]
     public void ParsesAcknowledgements(string body, bool success, string? error) {
-        Assert.True(KittyResponse.TryParse("\u001b_G" + body + "\u001b\\", out var reply));
+        Assert.True(KittyResponse.TryParse("\u001b_G" + body + "\u001b\\", out KittyResponse? reply));
         Assert.Equal(success, reply!.Success);
         Assert.Equal(error, reply.ErrorCode);
     }
@@ -136,7 +141,7 @@ public sealed class KittyClientTests {
 
     [Fact]
     public void ParsesFeatureQueryReplies() {
-        Assert.True(KittyResponse.TryParse("\u001b_Gi=32,e=p,p=1,c=1,r=1,C=1,U=1,z=-1;OK\u001b\\", out var reply));
+        Assert.True(KittyResponse.TryParse("\u001b_Gi=32,e=p,p=1,c=1,r=1,C=1,U=1,z=-1;OK\u001b\\", out KittyResponse? reply));
         Assert.True(reply!.Success);
         Assert.Equal(32u, reply.ImageId);
         Assert.Equal('p', reply.FeatureAction);
@@ -162,8 +167,8 @@ public sealed class KittyClientTests {
 
     [Fact]
     public void SessionTracksAssignedIdsAndDeletesOnlyOwnedImages() {
-        var written = new List<string>();
-        using (var session = new KittySession(written.Add, (request, timeout) => {
+        List<string> written = new List<string>();
+        using (KittySession session = new KittySession(written.Add, (request, timeout) => {
             Assert.Contains("q=0", request);
             Assert.True(timeout > TimeSpan.Zero);
             return "\u001b_Gi=77,I=5;OK\u001b\\";
@@ -182,17 +187,21 @@ public sealed class KittyClientTests {
     [InlineData("\u001b_Gi=43;OK\u001b\\", true)]
     [InlineData("", true)]
     public void FailedOrMismatchedRepliesDoNotAcquireOwnership(string reply, bool throws) {
-        var written = new List<string>();
-        using var session = new KittySession(written.Add, (_, _) => reply);
-        if (throws) Assert.Throws<IOException>(() => session.Execute(["a=t", "i=42", "f=100"], [1]));
-        else Assert.False(session.Execute(["a=t", "i=42", "f=100"], [1]).Success);
+        List<string> written = new List<string>();
+        using KittySession session = new KittySession(written.Add, (_, _) => reply);
+        if (throws) {
+            Assert.Throws<IOException>(() => session.Execute(["a=t", "i=42", "f=100"], [1]));
+        }
+        else {
+            Assert.False(session.Execute(["a=t", "i=42", "f=100"], [1]).Success);
+        }
         Assert.Empty(session.OwnedImageIds);
     }
 
     [Fact]
     public void ReleasedImagesSurviveSessionDisposal() {
-        var written = new List<string>();
-        var session = new KittySession(written.Add, (_, _) => "\u001b_Gi=42;OK\u001b\\");
+        List<string> written = new List<string>();
+        KittySession session = new KittySession(written.Add, (_, _) => "\u001b_Gi=42;OK\u001b\\");
         session.Execute(["a=t", "i=42", "f=100"], [1]);
         Assert.True(session.Release(42));
         session.Dispose();
@@ -203,7 +212,7 @@ public sealed class KittyClientTests {
 
     [Fact]
     public void TemporaryResourceSurvivesEncodingAndIsRemovedOnDisposal() {
-        var transfer = KittyTransfer.CreateTemporaryFile([1, 2, 3]);
+        KittyTransfer transfer = KittyTransfer.CreateTemporaryFile([1, 2, 3]);
         string path = transfer.Reference;
         try {
             Assert.Contains("tty-graphics-protocol", path);
@@ -212,7 +221,9 @@ public sealed class KittyClientTests {
             Assert.True(File.Exists(path));
             Assert.Throws<ArgumentException>(() => transfer.Encode(["a=t", "f=100", "O=1"]));
         }
-        finally { transfer.Dispose(); }
+        finally {
+            transfer.Dispose();
+        }
         Assert.False(File.Exists(path));
         transfer.Dispose();
         Assert.Throws<ObjectDisposedException>(() => transfer.Encode(["f=100"]));
@@ -220,8 +231,9 @@ public sealed class KittyClientTests {
 
     [Fact]
     public void TerminalMayDeleteTemporaryResourceBeforeClientDisposal() {
-        using var transfer = KittyTransfer.CreateTemporaryFile([1]);
-        using var session = new KittySession(_ => { }, (request, _) => {
+        using KittyTransfer transfer = KittyTransfer.CreateTemporaryFile([1]);
+        using KittySession session = new KittySession(_ => {
+        }, (request, _) => {
             Assert.Contains("t=t", request);
             Assert.True(File.Exists(transfer.Reference));
             File.Delete(transfer.Reference);
@@ -233,11 +245,11 @@ public sealed class KittyClientTests {
 
     [Fact]
     public void SharedMemoryHasExactPayloadAndSurvivesEncoding() {
-        using var transfer = KittyTransfer.CreateSharedMemory([17, 29, 41]);
+        using KittyTransfer transfer = KittyTransfer.CreateSharedMemory([17, 29, 41]);
         Assert.Contains("t=s,S=3", transfer.Encode(["f=24", "s=1", "v=1"]));
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) {
-            using var memory = MemoryMappedFile.OpenExisting(transfer.Reference);
-            using var view = memory.CreateViewAccessor();
+            using MemoryMappedFile memory = MemoryMappedFile.OpenExisting(transfer.Reference);
+            using MemoryMappedViewAccessor view = memory.CreateViewAccessor();
             Assert.Equal((byte)17, view.ReadByte(0));
             Assert.Equal((byte)41, view.ReadByte(2));
         }
@@ -245,15 +257,19 @@ public sealed class KittyClientTests {
             Assert.Equal(new byte[] { 17, 29, 41 }, File.ReadAllBytes("/dev/shm" + transfer.Reference));
         }
         else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX)) {
-            using var handle = new Microsoft.Win32.SafeHandles.SafeFileHandle((IntPtr)MacOpenReadOnly(transfer.Reference, 0), true);
+            using SafeFileHandle handle = new Microsoft.Win32.SafeHandles.SafeFileHandle((IntPtr)MacOpenReadOnly(transfer.Reference, 0), true);
             Assert.False(handle.IsInvalid);
             Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(handle));
             byte[] bytes = new byte[3];
             // Darwin shared-memory descriptors support mapped I/O, not read(2).
             IntPtr address = MacMap(IntPtr.Zero, 3, 1, 1, handle, 0);
             Assert.NotEqual(new IntPtr(-1), address);
-            try { Marshal.Copy(address, bytes, 0, bytes.Length); }
-            finally { Assert.Equal(0, MacUnmap(address, 3)); }
+            try {
+                Marshal.Copy(address, bytes, 0, bytes.Length);
+            }
+            finally {
+                Assert.Equal(0, MacUnmap(address, 3));
+            }
             Assert.Equal(new byte[] { 17, 29, 41 }, bytes);
         }
     }
@@ -269,8 +285,10 @@ public sealed class KittyClientTests {
 
     [Fact]
     public void UnixTemporaryTransferHasOnlyOwnerPermissions() {
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) return;
-        using var transfer = KittyTransfer.CreateTemporaryFile([1, 2, 3]);
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) {
+            return;
+        }
+        using KittyTransfer transfer = KittyTransfer.CreateTemporaryFile([1, 2, 3]);
         Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(transfer.Reference));
         Assert.Equal(new byte[] { 1, 2, 3 }, File.ReadAllBytes(transfer.Reference));
     }
@@ -279,14 +297,19 @@ public sealed class KittyClientTests {
     [InlineData("png")]
     [InlineData("webp")]
     public void ZeroDelayAnimationFramesRemainVisible(string format) {
-        using var image = new Image<Rgba32>(1, 1, new Rgba32(255, 0, 0));
+        using Image<Rgba32> image = new Image<Rgba32>(1, 1, new Rgba32(255, 0, 0));
         image.Frames.AddFrame(image.Frames.RootFrame);
-        foreach (var frame in image.Frames) {
+        foreach (ImageFrame<Rgba32> frame in image.Frames) {
             frame.Metadata.GetPngMetadata().FrameDelay = new Rational(0, 100);
             frame.Metadata.GetWebpMetadata().FrameDelay = 0;
         }
-        using var stream = new MemoryStream();
-        if (format == "png") image.SaveAsPng(stream); else image.SaveAsWebp(stream);
+        using MemoryStream stream = new MemoryStream();
+        if (format == "png") {
+            image.SaveAsPng(stream);
+        }
+        else {
+            image.SaveAsWebp(stream);
+        }
         stream.Position = 0;
         string encoded = KittyImage.Encode(stream, new KittyImageOptions { Animate = true, ImageId = 42 }).Text;
         Assert.Contains("r=1,z=100", encoded);
@@ -298,7 +321,7 @@ public sealed class KittyClientTests {
     [InlineData("png")]
     [InlineData("webp")]
     public void AnimationPreservesNonGifTimingAndLoops(string format) {
-        using var image = new Image<Rgba32>(1, 1, new Rgba32(255, 0, 0));
+        using Image<Rgba32> image = new Image<Rgba32>(1, 1, new Rgba32(255, 0, 0));
         image.Frames.AddFrame(image.Frames.RootFrame);
         image.Metadata.GetPngMetadata().RepeatCount = 3;
         image.Metadata.GetWebpMetadata().RepeatCount = 3;
@@ -306,9 +329,13 @@ public sealed class KittyClientTests {
             image.Frames[index].Metadata.GetPngMetadata().FrameDelay = new Rational((uint)(index + 1), 10);
             image.Frames[index].Metadata.GetWebpMetadata().FrameDelay = (uint)((index + 1) * 100);
         }
-        using var stream = new MemoryStream();
-        if (format == "png") image.SaveAsPng(stream);
-        else image.SaveAsWebp(stream);
+        using MemoryStream stream = new MemoryStream();
+        if (format == "png") {
+            image.SaveAsPng(stream);
+        }
+        else {
+            image.SaveAsWebp(stream);
+        }
         stream.Position = 0;
         string encoded = KittyImage.Encode(stream, new KittyImageOptions { Animate = true, ImageId = 42 }).Text;
         Assert.Contains("r=1,z=100", encoded);

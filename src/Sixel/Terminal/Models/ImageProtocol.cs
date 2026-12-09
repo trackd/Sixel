@@ -1,4 +1,4 @@
-﻿namespace Sixel.Terminal.Models;
+namespace Sixel.Terminal.Models;
 
 /// <summary>
 /// The image protocols that exists.

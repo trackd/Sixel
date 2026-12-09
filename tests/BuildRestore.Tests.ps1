@@ -1,6 +1,10 @@
 Describe 'Build dependency restore' -Tag Build {
     BeforeAll {
-        Import-Module Microsoft.PowerShell.PSResourceGet -ErrorAction Stop
+        # The build worker may already hold a different copy; a second copy of the
+        # same assembly identity cannot load into the process.
+        if (-not (Get-Module Microsoft.PowerShell.PSResourceGet)) {
+            Import-Module Microsoft.PowerShell.PSResourceGet -ErrorAction Stop
+        }
         $restoreScript = Join-Path $PSScriptRoot '../.github/Restore-BuildDependency.ps1'
     }
 

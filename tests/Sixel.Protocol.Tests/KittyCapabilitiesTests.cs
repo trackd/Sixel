@@ -11,17 +11,21 @@ public sealed class KittyCapabilitiesTests {
     [InlineData("r=1", CapabilitySupport.Unsupported)]
     [InlineData("X=0", CapabilitySupport.Unsupported)]
     public void AutomaticAnimationRequiresEchoedOverwriteMode(string keys, CapabilitySupport expected) {
-        var capabilities = KittyCapabilities.Detect(Terminals.Contour, null, true,
+        KittyCapabilities capabilities = KittyCapabilities.Detect(Terminals.Contour, null, true,
             Replies("i=35,e=a;OK", $"i=36,e=f,{keys};OK"));
         Assert.Equal(CapabilitySupport.Supported, capabilities.Animation);
         Assert.Equal(expected, capabilities.FrameOverwrite);
-        if (expected == CapabilitySupport.Supported) capabilities.Validate(["a=T"], true, false, false);
-        else Assert.Throws<NotSupportedException>(() => capabilities.Validate(["a=T"], true, false, false));
+        if (expected == CapabilitySupport.Supported) {
+            capabilities.Validate(["a=T"], true, false, false);
+        }
+        else {
+            Assert.Throws<NotSupportedException>(() => capabilities.Validate(["a=T"], true, false, false));
+        }
     }
 
     [Fact]
     public void FeatureEchoMustMatchTheRequestedValue() {
-        var capabilities = KittyCapabilities.Detect(Terminals.Contour, null, true, Replies("i=32,e=p,U=0;OK"));
+        KittyCapabilities capabilities = KittyCapabilities.Detect(Terminals.Contour, null, true, Replies("i=32,e=p,U=0;OK"));
         Assert.Equal(CapabilitySupport.Unsupported, capabilities.UnicodePlaceholders);
     }
 
@@ -29,15 +33,19 @@ public sealed class KittyCapabilitiesTests {
     [InlineData("OK", CapabilitySupport.Supported)]
     [InlineData("EINVAL:format", CapabilitySupport.Unsupported)]
     public void IndexedSupportComesFromFormatQuery(string message, CapabilitySupport expected) {
-        var capabilities = KittyCapabilities.Detect(Terminals.unknown, null, true, Replies($"i=38;{message}"));
+        KittyCapabilities capabilities = KittyCapabilities.Detect(Terminals.unknown, null, true, Replies($"i=38;{message}"));
         Assert.Equal(expected, capabilities.IndexedColor);
-        if (expected == CapabilitySupport.Supported) capabilities.Validate(["a=T", "f=8"], false, false, false);
-        else Assert.Throws<NotSupportedException>(() => capabilities.Validate(["a=T", "f=8"], false, false, false));
+        if (expected == CapabilitySupport.Supported) {
+            capabilities.Validate(["a=T", "f=8"], false, false, false);
+        }
+        else {
+            Assert.Throws<NotSupportedException>(() => capabilities.Validate(["a=T", "f=8"], false, false, false));
+        }
     }
 
     [Fact]
     public void KittyIdentityDoesNotProveLocalResourceAccessibility() {
-        var capabilities = KittyCapabilities.Detect(Terminals.Kitty, "0.50.0", true);
+        KittyCapabilities capabilities = KittyCapabilities.Detect(Terminals.Kitty, "0.50.0", true);
         Assert.Equal(CapabilitySupport.Unknown, capabilities.FileTransfer);
         Assert.Equal(CapabilitySupport.Unknown, capabilities.SharedMemory);
         capabilities.Validate(["a=q", "t=s"], false, false, false);
@@ -45,7 +53,7 @@ public sealed class KittyCapabilitiesTests {
 
     [Fact]
     public void WezTermBasicSuccessDoesNotEnablePlaceholders() {
-        var capabilities = KittyCapabilities.Detect(Terminals.WezTerm, "20260929", true);
+        KittyCapabilities capabilities = KittyCapabilities.Detect(Terminals.WezTerm, "20260929", true);
         Assert.Equal(CapabilitySupport.Supported, capabilities.DirectTransmission);
         Assert.Equal(CapabilitySupport.Unsupported, capabilities.UnicodePlaceholders);
         Assert.Equal(CapabilitySupport.Unknown, capabilities.Animation);
@@ -63,7 +71,7 @@ public sealed class KittyCapabilitiesTests {
     [InlineData("0.31.0-dev", CapabilitySupport.Supported, CapabilitySupport.Supported, CapabilitySupport.Supported)]
     [InlineData(null, CapabilitySupport.Unknown, CapabilitySupport.Unknown, CapabilitySupport.Unknown)]
     public void KittyExtensionsHaveIndependentVersionThresholds(string? version, CapabilitySupport animation, CapabilitySupport placeholders, CapabilitySupport relative) {
-        var capabilities = KittyCapabilities.Detect(Terminals.Kitty, version, true);
+        KittyCapabilities capabilities = KittyCapabilities.Detect(Terminals.Kitty, version, true);
         Assert.Equal(animation, capabilities.Animation);
         Assert.Equal(animation, capabilities.FrameOverwrite);
         Assert.Equal(placeholders, capabilities.UnicodePlaceholders);
@@ -78,13 +86,13 @@ public sealed class KittyCapabilitiesTests {
     [InlineData("a=t,t=s")]
     [InlineData("a=d,d=f,i=1")]
     public void UnknownExtensionsRequireAnExplicitOverride(string command) {
-        var capabilities = KittyCapabilities.Detect(Terminals.unknown, null, true);
+        KittyCapabilities capabilities = KittyCapabilities.Detect(Terminals.unknown, null, true);
         Assert.Throws<NotSupportedException>(() => capabilities.Validate(command.Split(','), false, false, false));
         capabilities.Validate(command.Split(','), false, false, true);
     }
 
     private static Dictionary<uint, KittyResponse> Replies(params string[] bodies) {
-        var replies = new Dictionary<uint, KittyResponse>();
+        Dictionary<uint, KittyResponse> replies = new Dictionary<uint, KittyResponse>();
         foreach (string body in bodies) {
             Assert.True(KittyResponse.TryParse("\u001b_G" + body + "\u001b\\", out KittyResponse? reply));
             replies.Add(reply!.ImageId, reply);
@@ -99,7 +107,7 @@ public sealed class KittyCapabilitiesTests {
 
     [Fact]
     public void ContourMasterFeatureRepliesMapToCapabilities() {
-        var capabilities = KittyCapabilities.Detect(Terminals.Contour, "0.7.0-main", true, Replies(ContourMaster));
+        KittyCapabilities capabilities = KittyCapabilities.Detect(Terminals.Contour, "0.7.0-main", true, Replies(ContourMaster));
         Assert.Equal(CapabilitySupport.Supported, capabilities.UnicodePlaceholders);
         Assert.Equal(CapabilitySupport.Unsupported, capabilities.SourceRectangle);
         Assert.Equal(CapabilitySupport.Unsupported, capabilities.RelativePlacements);
@@ -117,7 +125,7 @@ public sealed class KittyCapabilitiesTests {
 
     [Fact]
     public void FullFeatureRepliesEnableCropAndRelativePlacements() {
-        var capabilities = KittyCapabilities.Detect(Terminals.Contour, null, true, Replies(
+        KittyCapabilities capabilities = KittyCapabilities.Detect(Terminals.Contour, null, true, Replies(
             "i=32,e=p,x=1,y=1,w=1,h=1,c=1,U=1;OK", "i=33,e=p,P=1,Q=1,H=1,V=1;OK"));
         Assert.Equal(CapabilitySupport.Supported, capabilities.SourceRectangle);
         Assert.Equal(CapabilitySupport.Supported, capabilities.RelativePlacements);
@@ -126,7 +134,7 @@ public sealed class KittyCapabilitiesTests {
 
     [Fact]
     public void FeatureRepliesOverrideTheVersionTable() {
-        var capabilities = KittyCapabilities.Detect(Terminals.Kitty, "0.31.0", true, Replies("i=32,e=p,c=1;OK", "i=33,e=p,P=1;OK"));
+        KittyCapabilities capabilities = KittyCapabilities.Detect(Terminals.Kitty, "0.31.0", true, Replies("i=32,e=p,c=1;OK", "i=33,e=p,P=1;OK"));
         Assert.Equal(CapabilitySupport.Unsupported, capabilities.UnicodePlaceholders);
         Assert.Equal(CapabilitySupport.Unsupported, capabilities.SourceRectangle);
         Assert.Equal(CapabilitySupport.Unsupported, capabilities.RelativePlacements);
@@ -136,7 +144,7 @@ public sealed class KittyCapabilitiesTests {
 
     [Fact]
     public void PlaceholdersFromEitherQueryCount() {
-        var capabilities = KittyCapabilities.Detect(Terminals.unknown, null, true, Replies("i=32,e=p,c=1;OK", "i=34,e=T,U=1;OK"));
+        KittyCapabilities capabilities = KittyCapabilities.Detect(Terminals.unknown, null, true, Replies("i=32,e=p,c=1;OK", "i=34,e=T,U=1;OK"));
         Assert.Equal(CapabilitySupport.Supported, capabilities.UnicodePlaceholders);
     }
 
@@ -161,14 +169,14 @@ public sealed class KittyCapabilitiesTests {
 
     [Fact]
     public void UnknownCropIsAllowed() {
-        var capabilities = KittyCapabilities.Detect(Terminals.unknown, null, true);
+        KittyCapabilities capabilities = KittyCapabilities.Detect(Terminals.unknown, null, true);
         Assert.Equal(CapabilitySupport.Unknown, capabilities.SourceRectangle);
         capabilities.Validate(["a=p", "i=1", "x=1", "y=1", "w=1", "h=1"], false, false, false);
     }
 
     [Fact]
     public void QueriesAreAllowedEvenAfterNegativeDetection() {
-        var capabilities = KittyCapabilities.Detect(Terminals.Kitty, "0.40.0", false);
+        KittyCapabilities capabilities = KittyCapabilities.Detect(Terminals.Kitty, "0.40.0", false);
         capabilities.Validate(["a=q", "t=s"], false, false, false);
         Assert.Throws<NotSupportedException>(() => capabilities.Validate(["a=T"], false, false, false));
     }

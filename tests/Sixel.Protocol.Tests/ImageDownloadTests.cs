@@ -10,9 +10,9 @@ public sealed class ImageDownloadTests {
 
     [Fact]
     public void DownloadReturnsExactBodyAtStartAndDisposesResponse() {
-        using var body = new MemoryStream([1, 2, 3, 4, 5]);
-        using var client = Client((_, _) => Task.FromResult(Response(body)));
-        var download = new ImageDownload(client);
+        using MemoryStream body = new MemoryStream([1, 2, 3, 4, 5]);
+        using HttpClient client = Client((_, _) => Task.FromResult(Response(body)));
+        ImageDownload download = new ImageDownload(client);
 
         using MemoryStream result = download.Read(Address, TimeSpan.FromSeconds(5));
 
@@ -24,9 +24,9 @@ public sealed class ImageDownloadTests {
 
     [Fact]
     public void HttpFailureDisposesResponseAndDoesNotReturnBody() {
-        using var body = new MemoryStream([1, 2, 3]);
-        using var client = Client((_, _) => Task.FromResult(Response(body, HttpStatusCode.NotFound)));
-        var download = new ImageDownload(client);
+        using MemoryStream body = new MemoryStream([1, 2, 3]);
+        using HttpClient client = Client((_, _) => Task.FromResult(Response(body, HttpStatusCode.NotFound)));
+        ImageDownload download = new ImageDownload(client);
 
         Assert.Throws<HttpRequestException>(() => download.Read(Address, TimeSpan.FromSeconds(5)));
         Assert.False(body.CanRead);
@@ -34,11 +34,11 @@ public sealed class ImageDownloadTests {
 
     [Fact]
     public void BodyReadFailureDisposesResponseAndPreservesOriginalError() {
-        using var body = new FailingStream();
-        using var client = Client((_, _) => Task.FromResult(Response(body)));
-        var download = new ImageDownload(client);
+        using FailingStream body = new FailingStream();
+        using HttpClient client = Client((_, _) => Task.FromResult(Response(body)));
+        ImageDownload download = new ImageDownload(client);
 
-        var error = Assert.Throws<IOException>(() => download.Read(Address, TimeSpan.FromSeconds(5)));
+        IOException error = Assert.Throws<IOException>(() => download.Read(Address, TimeSpan.FromSeconds(5)));
 
         Assert.Equal("Body read failed", error.Message);
         Assert.False(body.CanRead);
@@ -46,13 +46,13 @@ public sealed class ImageDownloadTests {
 
     [Fact]
     public async Task StopCancelsPendingHeadersAndFutureRecords() {
-        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var client = Client(async (_, token) => {
+        TaskCompletionSource started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using HttpClient client = Client(async (_, token) => {
             started.SetResult();
             await Task.Delay(Timeout.Infinite, token);
             throw new InvalidOperationException("Cancelled request resumed.");
         });
-        var download = new ImageDownload(client);
+        ImageDownload download = new ImageDownload(client);
         Task<MemoryStream> pending = Task.Run(() => download.Read(Address, Timeout.InfiniteTimeSpan));
         try {
             await started.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
@@ -60,14 +60,16 @@ public sealed class ImageDownloadTests {
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
             Assert.Throws<OperationCanceledException>(() => download.Read(Address, TimeSpan.FromSeconds(5)));
         }
-        finally { download.Stop(); }
+        finally {
+            download.Stop();
+        }
     }
 
     [Fact]
     public async Task StopCancelsBodyReadAfterHeadersAndDisposesResponse() {
-        using var body = new WaitingStream();
-        using var client = Client((_, _) => Task.FromResult(Response(body)));
-        var download = new ImageDownload(client);
+        using WaitingStream body = new WaitingStream();
+        using HttpClient client = Client((_, _) => Task.FromResult(Response(body)));
+        ImageDownload download = new ImageDownload(client);
         Task<MemoryStream> pending = Task.Run(() => download.Read(Address, Timeout.InfiniteTimeSpan));
         try {
             await body.Started.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
@@ -75,30 +77,34 @@ public sealed class ImageDownloadTests {
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
             Assert.True(body.Disposed);
         }
-        finally { download.Stop(); }
+        finally {
+            download.Stop();
+        }
     }
 
     [Fact]
     public async Task TimeoutCoversBodyReadAfterHeaders() {
-        using var body = new WaitingStream();
-        using var client = Client((_, _) => Task.FromResult(Response(body)));
-        var download = new ImageDownload(client);
+        using WaitingStream body = new WaitingStream();
+        using HttpClient client = Client((_, _) => Task.FromResult(Response(body)));
+        ImageDownload download = new ImageDownload(client);
         Task<MemoryStream> pending = Task.Run(() => download.Read(Address, TimeSpan.FromSeconds(1)));
         try {
             await body.Started.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+            await Assert.ThrowsAsync<TimeoutException>(() => pending.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
             Assert.True(body.Disposed);
         }
-        finally { download.Stop(); }
+        finally {
+            download.Stop();
+        }
     }
 
     [Fact]
     public void FailedRecordDoesNotPreventFollowingDownload() {
         int requests = 0;
-        using var client = Client((_, _) => Task.FromResult(++requests == 1
+        using HttpClient client = Client((_, _) => Task.FromResult(++requests == 1
             ? Response(new MemoryStream(), HttpStatusCode.InternalServerError)
             : Response(new MemoryStream([4, 5, 6]))));
-        var download = new ImageDownload(client);
+        ImageDownload download = new ImageDownload(client);
         Assert.Throws<HttpRequestException>(() => download.Read(Address, TimeSpan.FromSeconds(5)));
         using MemoryStream next = download.Read(Address, TimeSpan.FromSeconds(5));
         Assert.Equal(new byte[] { 4, 5, 6 }, next.ToArray());
@@ -140,6 +146,9 @@ public sealed class ImageDownloadTests {
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
         public override void SetLength(long value) => throw new NotSupportedException();
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-        protected override void Dispose(bool disposing) { Disposed = true; base.Dispose(disposing); }
+        protected override void Dispose(bool disposing) {
+            Disposed = true;
+            base.Dispose(disposing);
+        }
     }
 }

@@ -30,7 +30,7 @@ public sealed partial class SizingAuditTests : IDisposable {
     [InlineData(61, 113, 7, 3, 9, 17, true, 25, 48)]
     public void FitUsesExactRatiosWithoutShrinkingTheLimitingAxis(int width, int height, int columns, int rows,
         int cellWidth, int cellHeight, bool sixel, int expectedWidth, int expectedHeight) {
-        var layout = ImageLayout.Calculate(width, height, columns, rows,
+        ImageLayout layout = ImageLayout.Calculate(width, height, columns, rows,
             new CellSize { PixelWidth = cellWidth, PixelHeight = cellHeight }, sixel);
         Assert.Equal(expectedWidth, layout.Pixels.Width);
         Assert.Equal(expectedHeight, layout.Pixels.Height);
@@ -43,15 +43,16 @@ public sealed partial class SizingAuditTests : IDisposable {
     [InlineData(7, 3, 9, 17)]
     public void RasterMetadataMatchesIndependentlyDecodedPayloads(int columns, int rows, int cellWidth, int cellHeight) {
         cellField.SetValue(null, new CellSize { PixelWidth = cellWidth, PixelHeight = cellHeight });
-        foreach (var protocol in new[] { ImageProtocol.Sixel, ImageProtocol.KittyGraphicsProtocol, ImageProtocol.InlineImageProtocol, ImageProtocol.GoodImageProtocol }) {
-            using var image = new Image<Rgba32>(13, 11, new Rgba32(12, 34, 56));
-            using var input = new MemoryStream();
+        foreach (ImageProtocol protocol in new[] { ImageProtocol.Sixel, ImageProtocol.KittyGraphicsProtocol, ImageProtocol.InlineImageProtocol, ImageProtocol.GoodImageProtocol }) {
+            using Image<Rgba32> image = new Image<Rgba32>(13, 11, new Rgba32(12, 34, 56));
+            using MemoryStream input = new MemoryStream();
             image.SaveAsPng(input);
             input.Position = 0;
-            var result = ConvertTo.ConsoleImage(protocol, input, 16, columns, rows, true);
-            int width, height;
+            (ImageSize Size, string Data) result = ConvertTo.ConsoleImage(protocol, input, 16, columns, rows, true);
+            int width;
+            int height;
             if (protocol == ImageProtocol.Sixel) {
-                var match = RasterPattern().Match(result.Data);
+                Match match = RasterPattern().Match(result.Data);
                 Assert.True(match.Success);
                 width = int.Parse(match.Groups["w"].Value, System.Globalization.CultureInfo.InvariantCulture);
                 height = int.Parse(match.Groups["h"].Value, System.Globalization.CultureInfo.InvariantCulture);
@@ -64,14 +65,18 @@ public sealed partial class SizingAuditTests : IDisposable {
                     ImageProtocol.InlineImageProtocol => result.Data.Substring(result.Data.IndexOf(':') + 1).TrimEnd('\a'),
                     _ => result.Data.Substring(result.Data.IndexOf(';') + 2, result.Data.Length - result.Data.IndexOf(';') - 4)
                 };
-                using var decoded = Image.Load<Rgba32>(Convert.FromBase64String(base64));
+                using Image<Rgba32> decoded = Image.Load<Rgba32>(Convert.FromBase64String(base64));
                 width = decoded.Width;
                 height = decoded.Height;
             }
             Assert.Equal((width + cellWidth - 1) / cellWidth, result.Size.Width);
             Assert.Equal((height + cellHeight - 1) / cellHeight, result.Size.Height);
-            if (columns > 0) Assert.InRange(result.Size.Width, 1, columns);
-            if (rows > 0) Assert.InRange(result.Size.Height, 1, rows);
+            if (columns > 0) {
+                Assert.InRange(result.Size.Width, 1, columns);
+            }
+            if (rows > 0) {
+                Assert.InRange(result.Size.Height, 1, rows);
+            }
         }
     }
 
@@ -82,11 +87,11 @@ public sealed partial class SizingAuditTests : IDisposable {
     [InlineData(ImageProtocol.Braille, 10, 20)]
     public void TextMetadataMatchesTheEmittedGrid(ImageProtocol protocol, int cellWidth, int cellHeight) {
         cellField.SetValue(null, new CellSize { PixelWidth = cellWidth, PixelHeight = cellHeight });
-        using var image = new Image<Rgba32>(13, 11, new Rgba32(12, 34, 56));
-        using var input = new MemoryStream();
+        using Image<Rgba32> image = new Image<Rgba32>(13, 11, new Rgba32(12, 34, 56));
+        using MemoryStream input = new MemoryStream();
         image.SaveAsPng(input);
         input.Position = 0;
-        var result = ConvertTo.ConsoleImage(protocol, input, 16, 7, 3, true);
+        (ImageSize Size, string Data) result = ConvertTo.ConsoleImage(protocol, input, 16, 7, 3, true);
         string plain = SgrPattern().Replace(result.Data, string.Empty);
         string[] lines = plain.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
         Assert.Equal(result.Size.Height, lines.Length);

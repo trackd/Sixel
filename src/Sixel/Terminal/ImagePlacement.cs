@@ -6,14 +6,18 @@ namespace Sixel.Terminal;
 /// <summary>Placement used by image formatting and GIF playback, never by conversion.</summary>
 internal static class ImagePlacement {
     // DECSDM reset allows inline scrolling; mode 8452 reset advances down.
-    internal const string SixelModes = "\x1b[?80l\x1b[?8452l";
+    // XTSAVE keeps the user's settings (Contour sets 8452 by default) for RestoreSixelModes.
+    internal const string SixelModes = "\x1b[?80;8452s\x1b[?80l\x1b[?8452l";
+    // XTRESTORE; terminals without XTSAVE ignore both.
+    internal const string RestoreSixelModes = "\x1b[?80;8452r";
     // IND (ESC D) scrolls like a newline but keeps the cursor column, so an
     // image drawn after CUP or other text starts where the cursor was.
     internal static string Begin(int rows) {
         string count = rows.ToString(CultureInfo.InvariantCulture);
-        var result = new StringBuilder(checked(rows * 2 + count.Length + 5));
-        for (int row = 0; row < rows; row++)
+        StringBuilder result = new StringBuilder(checked(rows * 2 + count.Length + 5));
+        for (int row = 0; row < rows; row++) {
             result.Append("\x1b" + "D");
+        }
         return result.
             Append("\x1b[").
             Append(count).
@@ -24,8 +28,9 @@ internal static class ImagePlacement {
         "\x1b" + "8\x1b[" + rows.ToString(CultureInfo.InvariantCulture) + "B\r";
 
     internal static int GetViewportHeight() {
-        if (Console.IsOutputRedirected)
+        if (Console.IsOutputRedirected) {
             return 0;
+        }
         try {
             return Console.WindowHeight;
         }

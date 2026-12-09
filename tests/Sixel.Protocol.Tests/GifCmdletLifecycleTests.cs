@@ -10,14 +10,16 @@ namespace Sixel.Protocol.Tests;
 public sealed class GifCmdletLifecycleTests {
     [Fact]
     public async Task PipelineStopCancelsPlaybackAndPreventsFollowingRecords() {
-        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         int played = 0;
-        var cmdlet = new ShowSixelGifCmdlet {
+        ShowSixelGifCmdlet cmdlet = new ShowSixelGifCmdlet {
             Gif = new SixelGif(),
             Play = (_, _, token) => {
-                Interlocked.Increment(ref played);
-                started.TrySetResult();
-                if (!token.WaitHandle.WaitOne(5000)) throw new TimeoutException("Playback was not cancelled.");
+                _ = Interlocked.Increment(ref played);
+                _ = started.TrySetResult();
+                if (!token.WaitHandle.WaitOne(5000)) {
+                    throw new TimeoutException("Playback was not cancelled.");
+                }
             }
         };
         Task playing = Task.Run(() => Invoke(cmdlet, "ProcessRecord"), TestContext.Current.CancellationToken);
@@ -28,28 +30,32 @@ public sealed class GifCmdletLifecycleTests {
             Invoke(cmdlet, "ProcessRecord");
             Assert.Equal(1, played);
         }
-        finally { Invoke(cmdlet, "StopProcessing"); }
+        finally {
+            Invoke(cmdlet, "StopProcessing");
+        }
     }
 
     [Fact]
     public void PipelineStoppedExceptionPropagatesFromPlayback() {
-        var cmdlet = new ShowSixelGifCmdlet { Gif = new SixelGif(), Play = (_, _, _) => throw new PipelineStoppedException() };
-        var error = Assert.Throws<TargetInvocationException>(() => Invoke(cmdlet, "ProcessRecord"));
-        Assert.IsType<PipelineStoppedException>(error.InnerException);
+        ShowSixelGifCmdlet cmdlet = new ShowSixelGifCmdlet { Gif = new SixelGif(), Play = (_, _, _) => throw new PipelineStoppedException() };
+        TargetInvocationException error = Assert.Throws<TargetInvocationException>(() => Invoke(cmdlet, "ProcessRecord"));
+        _ = Assert.IsType<PipelineStoppedException>(error.InnerException);
     }
 
     [Fact]
     public void DisposingConversionReleasesItsConsoleHandlerWithoutEndProcessing() {
         WeakReference reference = CreateDisposedConversion();
-        GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
         Assert.False(reference.IsAlive);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static WeakReference CreateDisposedConversion() {
-        var cmdlet = new ConvertSixelGifCmdlet();
+        ConvertSixelGifCmdlet cmdlet = new ConvertSixelGifCmdlet();
         Invoke(cmdlet, "BeginProcessing");
-        var reference = new WeakReference(cmdlet);
+        WeakReference reference = new WeakReference(cmdlet);
         cmdlet.Dispose();
         cmdlet.Dispose();
         return reference;

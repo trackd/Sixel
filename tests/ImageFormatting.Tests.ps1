@@ -74,4 +74,30 @@ Describe 'Image string presentation' {
             $text.PSTypeNames | Should -Not -Contain 'Sixel.Terminal.Image'
         }
     }
+
+    It 'Carries native scrolling metadata from Good Image generation' {
+        $images = @(
+            ConvertTo-Sixel -Path $imagePath -Width 2 -Protocol GoodImageProtocol -Force
+            ConvertTo-GoodImage -Path $imagePath -Width 2 -Force
+            ConvertTo-GoodImage -Path $imagePath -Width 2 -Name preview -Force
+            ConvertTo-GoodImage -Name preview -Render -Width 2 -Height 3 -Force
+        )
+        foreach ($image in $images) {
+            $image.PSObject.BaseObject | Should -BeOfType ([string])
+            if (-not $supportsImageView) {
+                $image.PSObject.Properties['ScrollOffset'] | Should -BeNullOrEmpty
+                continue
+            }
+            $image.ScrollOffset | Should -BeGreaterThan 0
+            $packet = [string]$image
+            $operationStart = $image.ScrollOffset - 7
+            $packet.Substring($operationStart, 7) | Should -BeIn @("`eP!go=s", "`eP!go=r")
+            $formatting = [Sixel.Terminal.ImageFormatting]
+            $place = $formatting.GetMethod('Place', [System.Reflection.BindingFlags]'Static,NonPublic')
+            $display = $place.Invoke($null, @($packet, [int]$image.Height, [int]$image.Height, [int]$image.ScrollOffset))
+            $display | Should -Match '\x1bP!go=[sr],u,l'
+            $display.Length | Should -Be ($packet.Length + 4)
+            [string]$image | Should -BeExactly $packet
+        }
+    }
 }

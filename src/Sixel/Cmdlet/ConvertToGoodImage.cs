@@ -2,14 +2,18 @@ using System.Management.Automation;
 using Sixel.Protocols;
 using Sixel.Terminal;
 using Sixel.Terminal.Models;
+#if NET472
+using Size = System.Drawing.Size;
+#else
+using Size = SixLabors.ImageSharp.Size;
+#endif
 
 namespace Sixel.Cmdlet;
 
 /// <summary>Preview Good Image Protocol converter (DCS ! g). The specification is alpha.</summary>
 [Cmdlet(VerbsData.ConvertTo, "GoodImage", DefaultParameterSetName = "Path")]
 [OutputType(typeof(string))]
-public sealed class ConvertGoodImageCmdlet : PSCmdlet {
-    private readonly ImageDownload download = new();
+public sealed class ConvertGoodImageCmdlet : ImageInputCmdletBase {
 
     [Parameter(Mandatory = true, Position = 0, ValueFromPipelineByPropertyName = true, ParameterSetName = "Path")]
     [Alias("FullName")]
@@ -175,88 +179,70 @@ public sealed class ConvertGoodImageCmdlet : PSCmdlet {
     [Parameter(HelpMessage = "Skip the DA1 90 check and automatic terminal probing.")]
     public SwitchParameter Force { get; set; }
 
-    protected override void ProcessRecord() {
-        Stream? source = null;
-        try {
-            TerminalExecution.Prepare(this, Force.IsPresent);
-            if (ParameterSetName == "Query") {
-                // The query is how a client learns more; it never needs the DA1 announcement.
-                WriteObject(GoodImageProtocol.QueryLimits);
+    protected override void ProcessImageRecord() {
+        TerminalExecution.Prepare(this, Force.IsPresent);
+        if (ParameterSetName == "Query") {
+            // The query is how a client learns more; it never needs the DA1 announcement.
+            WriteObject(GoodImageProtocol.QueryLimits);
+            return;
+        }
+        if (!Force.IsPresent && !Compatibility.TerminalSupportsGoodImageProtocol()) {
+            throw new InvalidOperationException("Terminal did not announce the Good Image Protocol (DA1 90), override with -Force");
+        }
+        switch (ParameterSetName) {
+            case "Command":
+                WriteObject(GoodImageProtocol.Encode(Command, Payload));
                 return;
-            }
-            if (!Force.IsPresent && !Compatibility.TerminalSupportsGoodImageProtocol())
-                throw new InvalidOperationException("Terminal did not announce the Good Image Protocol (DA1 90), override with -Force");
-            switch (ParameterSetName) {
-                case "Command":
-                    WriteObject(GoodImageProtocol.Encode(Command, Payload));
-                    return;
-                case "Release":
-                    WriteObject(GoodImageProtocol.Release(Name!));
-                    return;
-                case "Render":
-                    var rendered = PSObject.AsPSObject(GoodImage.Render(Options(Compatibility.GetCellSize())));
-                    rendered.Properties.Add(new PSNoteProperty("Width", Width));
-                    rendered.Properties.Add(new PSNoteProperty("Height", Height));
-                    if (Height > 0 && UsesDefaultPlacement()) ImageFormatting.Mark(rendered);
-                    WriteObject(rendered);
-                    return;
-                case "Path": source = File.OpenRead(SessionState.Path.GetUnresolvedProviderPathFromPSPath(Path)); break;
-                case "Stream": source = Stream; break;
-                case "Base64":
-                    byte[] decoded = Compatibility.DecodeBase64(Base64!);
-                    source = new MemoryStream(decoded, 0, decoded.Length, writable: false, publiclyVisible: true);
-                    break;
-                case "Url":
-                    source = download.Read(Url, Timeout);
-                    break;
-            }
-            if (source is null) throw new ArgumentException("An image source is required.");
-            CellSize cached = Compatibility.GetCellSize();
-            GoodImageOptions options = Options(new CellSize {
-                PixelWidth = CellWidth == 0 ? cached.PixelWidth : CellWidth,
-                PixelHeight = CellHeight == 0 ? cached.PixelHeight : CellHeight,
-            });
-            var encoded = GoodImage.Encode(source, options);
-            var output = PSObject.AsPSObject(encoded.Text);
-            output.Properties.Add(new PSNoteProperty("Width", encoded.Cells.Width));
-            output.Properties.Add(new PSNoteProperty("Height", encoded.Cells.Height));
-            output.Properties.Add(new PSNoteProperty("PixelWidth", encoded.Pixels.Width));
-            output.Properties.Add(new PSNoteProperty("PixelHeight", encoded.Pixels.Height));
-            output.Properties.Add(new PSNoteProperty("Name", Name));
-            if (options.Action == GoodImageAction.Display && UsesDefaultPlacement())
-                ImageFormatting.Mark(output);
-            WriteObject(output);
+            case "Release":
+                WriteObject(GoodImageProtocol.Release(Name!));
+                return;
+            case "Render":
+                PSObject rendered = ImageOutput(GoodImage.Render(Options(Compatibility.GetCellSize())), Width, Height);
+                if (Height > 0 && UsesDefaultPlacement()) {
+                    ImageFormatting.Mark(rendered, GoodImageProtocol.OperationEnd);
+                }
+                WriteObject(rendered);
+                return;
         }
-        catch (Exception exception) when (exception is not PipelineStoppedException) {
-            WriteError(new ErrorRecord(exception, "ConvertGoodImageCmdlet", ErrorCategory.InvalidData, MyInvocation.BoundParameters));
+        Stream source = OpenImage(Path, Stream, Url, Base64, Timeout);
+        GoodImageOptions options = Options(ResolveCell(CellWidth, CellHeight));
+        (string Text, ImageSize Cells, Size Pixels) encoded = GoodImage.Encode(source, options, out int scrollOffset);
+        PSObject output = ImageOutput(encoded.Text, encoded.Cells, encoded.Pixels.Width, encoded.Pixels.Height);
+        output.Properties.Add(new PSNoteProperty("Name", Name));
+        if (options.Action == GoodImageAction.Display && UsesDefaultPlacement()) {
+            ImageFormatting.Mark(output, scrollOffset);
         }
-        finally {
-            if (ParameterSetName != "Stream") source?.Dispose();
-        }
+        WriteObject(output);
     }
 
-    protected override void StopProcessing() => download.Stop();
 
     private bool UsesDefaultPlacement() =>
         !UpdateCursor.IsPresent && !AutoScroll.IsPresent && !NoCursorMove.IsPresent && Header.Length == 0;
 
-    private GoodImageOptions Options(CellSize cell) => new() {
-        Width = Width,
-        Height = Height,
-        Cell = cell,
-        Name = Name,
-        Action = Action.Equals("Upload", StringComparison.OrdinalIgnoreCase) ? GoodImageAction.Upload : GoodImageAction.Display,
-        Format = Format.ToUpperInvariant() switch { "RGB" => GoodImageFormat.Rgb, "RGBA" => GoodImageFormat.Rgba, _ => GoodImageFormat.Png },
-        Passthrough = Passthrough.IsPresent,
-        RequestStatus = RequestStatus.IsPresent,
-        Headers = Header,
-        Render = new GoodImageRender {
-            Alignment = Alignment,
-            Resize = Resize,
-            Layer = Layer,
-            UpdateCursor = UpdateCursor.IsPresent && !NoCursorMove.IsPresent,
-            AutoScroll = AutoScroll.IsPresent,
-            Crop = Crop is { Length: 4 } c ? (c[0], c[1], c[2], c[3]) : null,
-        },
-    };
+    private GoodImageOptions Options(CellSize cell) {
+        GoodImageFormat format = Format.ToUpperInvariant() switch {
+            "RGB" => GoodImageFormat.Rgb,
+            "RGBA" => GoodImageFormat.Rgba,
+            _ => GoodImageFormat.Png
+        };
+        return new GoodImageOptions {
+            Width = Width,
+            Height = Height,
+            Cell = cell,
+            Name = Name,
+            Action = Action.Equals("Upload", StringComparison.OrdinalIgnoreCase) ? GoodImageAction.Upload : GoodImageAction.Display,
+            Format = format,
+            Passthrough = Passthrough.IsPresent,
+            RequestStatus = RequestStatus.IsPresent,
+            Headers = Header,
+            Render = new GoodImageRender {
+                Alignment = Alignment,
+                Resize = Resize,
+                Layer = Layer,
+                UpdateCursor = UpdateCursor.IsPresent && !NoCursorMove.IsPresent,
+                AutoScroll = AutoScroll.IsPresent,
+                Crop = Crop is { Length: 4 } c ? (c[0], c[1], c[2], c[3]) : null,
+            },
+        };
+    }
 }

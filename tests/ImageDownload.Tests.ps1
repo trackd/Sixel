@@ -4,10 +4,11 @@ Describe 'Image URL pipeline cancellation' {
     }
 
     It 'Cancels a pending <CommandName> download on <Reason>' -ForEach @(
-        @{ CommandName = 'ConvertTo-Kitty'; Reason = 'Stop' }
-        @{ CommandName = 'ConvertTo-GoodImage'; Reason = 'Stop' }
-        @{ CommandName = 'ConvertTo-Kitty'; Reason = 'Timeout' }
-        @{ CommandName = 'ConvertTo-GoodImage'; Reason = 'Timeout' }
+        foreach ($commandName in 'ConvertTo-Sixel', 'ConvertTo-SixelGif', 'ConvertTo-Kitty', 'ConvertTo-GoodImage') {
+            foreach ($reason in 'Stop', 'Timeout') {
+                @{ CommandName = $commandName; Reason = $reason }
+            }
+        }
     ) {
         $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
         $pipeline = [powershell]::Create()
@@ -39,9 +40,11 @@ Describe 'Image URL pipeline cancellation' {
             }
             else {
                 $invocation.AsyncWaitHandle.WaitOne(5000) | Should -BeTrue -Because 'timeout must cover a stalled response body'
-                { $pipeline.EndInvoke($invocation) } | Should -Throw '*canceled*'
+                { $pipeline.EndInvoke($invocation) } | Should -Throw '*did not complete within*'
                 $pipeline.InvocationStateInfo.State.ToString() | Should -Be 'Failed'
-                $pipeline.InvocationStateInfo.Reason.ErrorRecord.Exception | Should -BeOfType ([OperationCanceledException])
+                $record = $pipeline.InvocationStateInfo.Reason.ErrorRecord
+                $record.Exception | Should -BeOfType ([TimeoutException])
+                $record.CategoryInfo.Category.ToString() | Should -Be 'OperationTimeout'
             }
         }
         finally {

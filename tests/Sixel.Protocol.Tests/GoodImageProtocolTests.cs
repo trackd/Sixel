@@ -20,13 +20,13 @@ public sealed class GoodImageProtocolTests {
 
     [Fact]
     public void BooleanHeadersHaveNoValue() {
-        var render = new GoodImageRender { Columns = 3, Rows = 2, UpdateCursor = true, AutoScroll = true, Layer = GoodImageLayer.Above };
+        GoodImageRender render = new GoodImageRender { Columns = 3, Rows = 2, UpdateCursor = true, AutoScroll = true, Layer = GoodImageLayer.Above };
         Assert.Equal(Dcs + "o=s,f=4,c=3,r=2,z=1,a=1,L=2,u,l;!" + Base64Body + St, GoodImageProtocol.Oneshot(Body, render));
     }
 
     [Fact]
     public void OneshotRefusesACrop() {
-        var render = new GoodImageRender { Crop = (0, 0, 4, 4) };
+        GoodImageRender render = new GoodImageRender { Crop = (0, 0, 4, 4) };
         Assert.Throws<ArgumentException>(() => GoodImageProtocol.Oneshot(Body, render));
     }
 
@@ -36,9 +36,13 @@ public sealed class GoodImageProtocolTests {
         byte[] rgb = new byte[2 * 1 * 3];
         Assert.Equal(Dcs + "o=u,n=raw,f=2,w=2,h=1;!" + Convert.ToBase64String(rgb) + St,
             GoodImageProtocol.Upload("raw", rgb, GoodImageFormat.Rgb, 2, 1));
-        var render = new GoodImageRender {
-            Columns = 8, Rows = 4, Alignment = GoodImageAlignment.MiddleCenter, Resize = GoodImageResize.ResizeToFill,
-            Layer = GoodImageLayer.Below, Crop = (10, 20, 30, 40),
+        GoodImageRender render = new GoodImageRender {
+            Columns = 8,
+            Rows = 4,
+            Alignment = GoodImageAlignment.MiddleCenter,
+            Resize = GoodImageResize.ResizeToFill,
+            Layer = GoodImageLayer.Below,
+            Crop = (10, 20, 30, 40),
         };
         Assert.Equal(Dcs + "o=r,n=cog_1,c=8,r=4,z=2,a=5,L=0,x=10,y=20,w=30,h=40,s" + St,
             GoodImageProtocol.Render("cog_1", render, requestStatus: true));
@@ -101,7 +105,7 @@ public sealed class GoodImageProtocolTests {
         string base64 = data.Substring(prefix.Length, data.Length - prefix.Length - St.Length);
         byte[] png = Convert.FromBase64String(base64);
         Assert.Equal(new byte[] { 0x89, (byte)'P', (byte)'N', (byte)'G' }, png.Take(4).ToArray());
-        using var decoded = Image.Load<Rgba32>(png);
+        using Image<Rgba32> decoded = Image.Load<Rgba32>(png);
         Assert.Equal(40, decoded.Width);
         Assert.Equal(40, decoded.Height);
         Assert.Equal(255, decoded[30, 20].A);
@@ -110,10 +114,13 @@ public sealed class GoodImageProtocolTests {
 
     [Fact]
     public void SessionOwnsUploadedNamesAndReleasesThemOnDispose() {
-        var written = new List<string>();
-        var requests = new List<string>();
-        var replies = new Queue<string>(["\x1bP!gs=0\x1b\\", "\x1bP!gs=2\x1b\\", "\x1bP!gs=1\x1b\\", "\x1bP!gs=8,m=100,b=1,w=2,h=3\x1b\\"]);
-        using (var session = new GoodImageSession(written.Add, (request, _) => { requests.Add(request); return replies.Dequeue(); })) {
+        List<string> written = new List<string>();
+        List<string> requests = new List<string>();
+        Queue<string> replies = new Queue<string>(["\x1bP!gs=0\x1b\\", "\x1bP!gs=2\x1b\\", "\x1bP!gs=1\x1b\\", "\x1bP!gs=8,m=100,b=1,w=2,h=3\x1b\\"]);
+        using (GoodImageSession session = new GoodImageSession(written.Add, (request, _) => {
+            requests.Add(request);
+            return replies.Dequeue();
+        })) {
             Assert.True(session.Upload("a", Body).Success);
             Assert.False(session.Upload("b", Body).Success);
             Assert.Equal(["a"], session.OwnedNames);
@@ -128,7 +135,8 @@ public sealed class GoodImageProtocolTests {
 
     [Fact]
     public void SessionRejectsIncompleteReplies() {
-        using var session = new GoodImageSession(_ => { }, (_, _) => "\x1b_Gi=1;OK\x1b\\");
+        using GoodImageSession session = new GoodImageSession(_ => {
+        }, (_, _) => "\x1b_Gi=1;OK\x1b\\");
         Assert.Throws<IOException>(() => session.Upload("a", Body));
         Assert.Empty(session.OwnedNames);
     }
@@ -172,7 +180,7 @@ public sealed class GoodImageProtocolTests {
         byte[] original = source.ToArray();
         GoodImageOptions options = Options();
         options.Passthrough = true;
-        (string text, ImageSize cells, var pixels) = GoodImage.Encode(source, options);
+        (string text, ImageSize cells, Size pixels) = GoodImage.Encode(source, options);
         Assert.Equal((4, 2), (cells.Width, cells.Height));
         Assert.Equal((31, 21), (pixels.Width, pixels.Height));
         Assert.Equal(Dcs + "o=s,f=4,c=4,r=2,z=1,a=1;!" + Convert.ToBase64String(original) + St, text);
@@ -184,7 +192,7 @@ public sealed class GoodImageProtocolTests {
         options.Width = 9;
         options.Height = 3;
         options.Render.Resize = GoodImageResize.ResizeToFill;
-        (string text, ImageSize cells, var pixels) = GoodImage.Encode(Png(31, 21), options);
+        (string text, ImageSize cells, Size pixels) = GoodImage.Encode(Png(31, 21), options);
         Assert.Equal((9, 3), (cells.Width, cells.Height));
         Assert.Equal(31, pixels.Width);
         Assert.StartsWith(Dcs + "o=s,f=4,c=9,r=3,z=2,a=1;!", text, StringComparison.Ordinal);
@@ -206,15 +214,15 @@ public sealed class GoodImageProtocolTests {
         options.Render.Crop = (10, 0, 20, 20);
         Assert.Throws<ArgumentException>(() => GoodImage.Encode(Png(100, 100), options));
         options.Name = "c";
-        (string text, ImageSize cells, var pixels) = GoodImage.Encode(Png(100, 100), options);
+        (string text, ImageSize cells, Size pixels) = GoodImage.Encode(Png(100, 100), options);
         Assert.Equal((2, 1), (cells.Width, cells.Height));
         Assert.Equal(100, pixels.Width);
         Assert.EndsWith(Dcs + "o=r,n=c,c=2,r=1,z=1,a=1,x=10,y=0,w=20,h=20" + St, text, StringComparison.Ordinal);
     }
 
     private static MemoryStream Png(int width, int height) {
-        using var image = new Image<Rgba32>(width, height, new Rgba32(255, 40, 20));
-        var stream = new MemoryStream();
+        using Image<Rgba32> image = new Image<Rgba32>(width, height, new Rgba32(255, 40, 20));
+        MemoryStream stream = new MemoryStream();
         image.SaveAsPng(stream);
         stream.Position = 0;
         return stream;
