@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
 using Sixel.Protocols;
@@ -9,6 +10,37 @@ using Xunit;
 namespace Sixel.Protocol.Tests;
 
 public sealed class EncoderPoolingTests {
+    [Theory]
+    [InlineData(192, true, false)]
+    [InlineData(4000, false, true)]
+    [InlineData(100000, false, true)]
+    [InlineData(200000, false, false)]
+    public void FlatFrameCacheAccountsForArraysAndReusesEligibleWorkspace(int width, bool threadLocal, bool shared) {
+        Type encoderType = typeof(Protocols.Sixel).GetNestedType("FrameEncoder", BindingFlags.NonPublic)!;
+        FieldInfo localCache = encoderType.GetField("cached", BindingFlags.Static | BindingFlags.NonPublic)!;
+        FieldInfo sharedCache = encoderType.GetField("shared", BindingFlags.Static | BindingFlags.NonPublic)!;
+        object? previousLocal = localCache.GetValue(null);
+        object? previousShared = sharedCache.GetValue(null);
+        localCache.SetValue(null, null);
+        sharedCache.SetValue(null, null);
+        try {
+            using Image<Rgba32> image = new(width, 1, new Rgba32(255, 0, 0));
+            string expected = SolidSixel(width, 1, "100;0;0");
+            Assert.Equal(expected, Protocols.Sixel.FrameToSixelString(image.Frames.RootFrame));
+            object? retainedLocal = localCache.GetValue(null);
+            object? retainedShared = sharedCache.GetValue(null);
+            Assert.Equal(threadLocal, retainedLocal is not null);
+            Assert.Equal(shared, retainedShared is not null);
+            Assert.Equal(expected, Protocols.Sixel.FrameToSixelString(image.Frames.RootFrame));
+            Assert.Same(retainedLocal, localCache.GetValue(null));
+            Assert.Same(retainedShared, sharedCache.GetValue(null));
+        }
+        finally {
+            localCache.SetValue(null, previousLocal);
+            sharedCache.SetValue(null, previousShared);
+        }
+    }
+
     [Fact]
     public void WarmSixelFramesAvoidAllocatingFreshEncoderWorkspace() {
         using Image<Rgba32> image = new(192, 96, new Rgba32(255, 0, 0));

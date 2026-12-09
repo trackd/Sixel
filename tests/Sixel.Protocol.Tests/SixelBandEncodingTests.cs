@@ -9,6 +9,43 @@ namespace Sixel.Protocol.Tests;
 /// <summary>Decodes encoder output and compares it with the source pixels.</summary>
 public sealed class SixelBandEncodingTests {
     [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(8)]
+    [InlineData(16)]
+    [InlineData(17)]
+    [InlineData(64)]
+    [InlineData(256)]
+    public void DenseAndSparsePalettesPreservePixelsAndPartialBands(int colors) {
+        using Image<Rgba32> image = new(97, 19);
+        for (int y = 0; y < image.Height; y++) {
+            for (int x = 0; x < image.Width; x++) {
+                int color = (x * 31 + y * 11) % colors;
+                image[x, y] = new Rgba32((byte)color, (byte)(255 - color), (byte)(color * 73),
+                    (x + y) % 13 == 0 ? (byte)0 : (byte)255);
+            }
+        }
+        AssertRoundTrip(image);
+    }
+
+    [Fact]
+    public void PaletteGrowthSwitchesStrategyWithoutLeakingBandOrFrameState() {
+        using Image<Rgba32> image = new(37, 13);
+        for (int y = 0; y < image.Height; y++) {
+            for (int x = 0; x < image.Width; x++) {
+                int color = y < 6 ? x % 2 : (x + y) % 32;
+                image[x, y] = new Rgba32((byte)(color * 7), (byte)(255 - color * 7), (byte)(color * 3));
+            }
+        }
+        string retained = Protocols.Sixel.FrameToSixelString(image.Frames.RootFrame);
+        AssertRoundTrip(image);
+        using Image<Rgba32> small = new(5, 2, new Rgba32(255, 0, 0));
+        Assert.Equal(SixelText.Solid(5, 2, "100;0;0"), Protocols.Sixel.FrameToSixelString(small.Frames.RootFrame));
+        Assert.Equal(retained, Protocols.Sixel.FrameToSixelString(image.Frames.RootFrame));
+        AssertRoundTrip(image);
+    }
+
+    [Theory]
     [InlineData(1, 1, 1)]
     [InlineData(3, 5, 2)]
     [InlineData(7, 6, 3)]
