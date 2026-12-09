@@ -64,7 +64,7 @@ internal sealed class QueryInputMode : IDisposable {
 
     private const ushort KeyEvent = 0x0001;
 
-    [StructLayout(LayoutKind.Explicit, Size = 20)]
+    [StructLayout(LayoutKind.Explicit, Size = 20, CharSet = CharSet.Unicode)]
     private struct InputRecord {
         [FieldOffset(0)] internal ushort EventType;
         [FieldOffset(4)] internal int KeyDown;
