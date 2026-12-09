@@ -48,6 +48,9 @@ internal static class KittyImage {
             throw new ArgumentException("Placeholders require -ImageId, TransmitAndDisplay, and normal cursor movement.", nameof(options));
         }
         ImageLayout layout = ImageLayout.Calculate(image.Width, image.Height, options.Width, options.Height, options.Cell, sixel: false);
+        if (nativeSizing && !options.Placeholder) {
+            layout = ImageLayout.CalculateKitty(image.Width, image.Height, options.Width, options.Height, options.Cell);
+        }
         if (!nativeSizing) {
             // Explicit uploads and frame commands retain their raster-size semantics.
             image.Resize(layout.Pixels.Width, layout.Pixels.Height, 0);
@@ -71,8 +74,13 @@ internal static class KittyImage {
         if (options.Placeholder) {
             controls.AddRange(["U=1", Number('c', layout.Cells.Width), Number('r', layout.Cells.Height)]);
         }
-        else if (nativeSizing && (options.Width > 0 || options.Height > 0)) {
-            controls.AddRange([Number('c', layout.Cells.Width), Number('r', layout.Cells.Height)]);
+        else if (nativeSizing) {
+            if (layout.ScaleCells.Width > 0) {
+                controls.Add(Number('c', layout.ScaleCells.Width));
+            }
+            if (layout.ScaleCells.Height > 0) {
+                controls.Add(Number('r', layout.ScaleCells.Height));
+            }
         }
         controls.AddRange(options.Control);
         using StringWriter result = new StringWriter(CultureInfo.InvariantCulture);

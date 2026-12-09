@@ -11,10 +11,30 @@ namespace Sixel.Terminal;
 internal readonly struct ImageLayout {
     internal Size Pixels { get; }
     internal ImageSize Cells { get; }
+    internal ImageSize ScaleCells { get; }
 
-    private ImageLayout(Size pixels, ImageSize cells) {
+    private ImageLayout(Size pixels, ImageSize cells, ImageSize scaleCells) {
         Pixels = pixels;
         Cells = cells;
+        ScaleCells = scaleCells;
+    }
+
+    internal static ImageLayout CalculateKitty(int width, int height, int columns, int rows, CellSize cell) {
+        ImageLayout layout = Calculate(width, height, columns, rows, cell, sixel: false);
+        ImageSize cells = layout.Cells;
+        // Kitty derives the omitted axis from the source aspect ratio and rounds occupied
+        // cells up. Do not first truncate that dimension to a whole raster pixel.
+        if (layout.ScaleCells.Width > 0) {
+            long numerator = (long)layout.Pixels.Width * height;
+            long denominator = (long)width * cell.PixelHeight;
+            cells = new ImageSize(cells.Width, checked((int)((numerator + denominator - 1) / denominator)));
+        }
+        else if (layout.ScaleCells.Height > 0) {
+            long numerator = (long)layout.Pixels.Height * width;
+            long denominator = (long)height * cell.PixelWidth;
+            cells = new ImageSize(checked((int)((numerator + denominator - 1) / denominator)), cells.Height);
+        }
+        return new ImageLayout(layout.Pixels, cells, layout.ScaleCells);
     }
 
     internal static ImageSize Measure(int width, int height, CellSize cell, bool sixel) {
@@ -49,16 +69,19 @@ internal readonly struct ImageLayout {
         // dimension/budget is bounded by Int32 above.
         int pixelWidth = width;
         int pixelHeight = height;
+        ImageSize scaleCells = default;
         if (columns > 0 && (rows == 0 || maxWidth * height <= maxHeight * width)) {
             pixelWidth = checked((int)maxWidth);
             pixelHeight = checked((int)Math.Max(1, height * maxWidth / width));
+            scaleCells = new ImageSize(columns, 0);
         }
         else if (rows > 0) {
             pixelHeight = checked((int)maxHeight);
             pixelWidth = checked((int)Math.Max(1, width * maxHeight / height));
+            scaleCells = new ImageSize(0, rows);
         }
         Size pixels = new Size(pixelWidth, pixelHeight);
-        return new ImageLayout(pixels, Measure(pixelWidth, pixelHeight, cell, sixel));
+        return new ImageLayout(pixels, Measure(pixelWidth, pixelHeight, cell, sixel), scaleCells);
     }
 
     private static void ValidateCell(CellSize cell) {

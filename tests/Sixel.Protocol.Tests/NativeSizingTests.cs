@@ -11,6 +11,84 @@ using Xunit;
 namespace Sixel.Protocol.Tests;
 
 public sealed partial class NativeSizingTests : IDisposable {
+    [Theory]
+    [InlineData(59, 30, 4, 0, 4, 2, "c=4")]
+    [InlineData(60, 30, 4, 0, 4, 1, "c=4")]
+    [InlineData(61, 30, 4, 0, 4, 1, "c=4")]
+    [InlineData(30, 59, 0, 2, 3, 2, "r=2")]
+    [InlineData(30, 60, 0, 2, 2, 2, "r=2")]
+    [InlineData(30, 61, 0, 2, 2, 2, "r=2")]
+    [InlineData(31, 21, 0, 0, 4, 2, "")]
+    public void KittyUsesOneScaleAxisAndRoundsFractionalCellOccupancyUp(int sourceWidth, int sourceHeight,
+        int width, int height, int columns, int rows, string controls) {
+        byte[] png = Source("png", sourceWidth, sourceHeight);
+        using MemoryStream genericInput = new(png, false);
+        (ImageSize Size, string Data) generic = ConvertTo.ConsoleImage(ImageProtocol.KittyGraphicsProtocol,
+            genericInput, 256, width, height, true);
+        Assert.Equal(columns, generic.Size.Width);
+        Assert.Equal(rows, generic.Size.Height);
+        Assert.Equal(controls, CellControls(generic.Data));
+        Assert.Equal(png, Payload(ImageProtocol.KittyGraphicsProtocol, generic.Data));
+        using MemoryStream dedicatedInput = new(png, false);
+        (string Text, ImageSize Cells, Size Pixels) dedicated = KittyImage.Encode(dedicatedInput,
+            new KittyImageOptions { Width = width, Height = height });
+        Assert.Equal(columns, dedicated.Cells.Width);
+        Assert.Equal(rows, dedicated.Cells.Height);
+        Assert.Equal(controls, CellControls(dedicated.Text));
+        Assert.Equal(new Size(sourceWidth, sourceHeight), dedicated.Pixels);
+        Assert.Equal(png, Payload(ImageProtocol.KittyGraphicsProtocol, dedicated.Text));
+    }
+
+    [Fact]
+    public void NativeKittySizingDoesNotMutateCallerImageOrReduceSourcePixels() {
+        using Image<Rgba32> image = new(400, 200, new Rgba32(12, 34, 56, 78));
+        string text = KittyGraphics.ImageToKitty(image, new ImageSize(4, 0));
+        Assert.Equal(new Size(400, 200), image.Size);
+        Assert.Equal("c=4", CellControls(text));
+        using Image<Rgba32> decoded = Image.Load<Rgba32>(Payload(ImageProtocol.KittyGraphicsProtocol, text));
+        Assert.Equal(image.Size, decoded.Size);
+        Assert.Equal(image[399, 199], decoded[399, 199]);
+    }
+
+    [Fact]
+    public void KittyPlaceholderKeepsBothAxesAndItsFixedCellFootprint() {
+        using MemoryStream input = new(Source("png", 59, 30), false);
+        (string Text, ImageSize Cells, Size Pixels) result = KittyImage.Encode(input,
+            new KittyImageOptions { Width = 4, Placeholder = true, ImageId = 42 });
+        Assert.Equal("c=4,r=1", CellControls(result.Text));
+        Assert.Equal(4, result.Cells.Width);
+        Assert.Equal(1, result.Cells.Height);
+        Assert.Equal(new Size(59, 30), result.Pixels);
+    }
+
+    [Theory]
+    [InlineData(ImageProtocol.KittyGraphicsProtocol)]
+    [InlineData(ImageProtocol.InlineImageProtocol)]
+    [InlineData(ImageProtocol.GoodImageProtocol)]
+    public void LargeSourcesRetainOriginalPixelsAndEncodedBytes(ImageProtocol protocol) {
+        byte[] png = Source("png", 400, 200);
+        using MemoryStream input = new(png, false);
+        (ImageSize Size, string Data) result = ConvertTo.ConsoleImage(protocol, input, 256, 4, 0, true);
+        Assert.Equal(png, Payload(protocol, result.Data));
+        Assert.Equal(4, result.Size.Width);
+        Assert.Equal(1, result.Size.Height);
+    }
+
+    [Fact]
+    public void NamedGoodImageDisplayKeepsSourcePixelsForLaterRenders() {
+        byte[] png = Source("png", 400, 200);
+        using MemoryStream input = new(png, false);
+        using ImageBackend image = ImageBackend.Load(input);
+        (string Text, ImageSize Cells, Size Pixels) result = GoodImage.Encode(image, png,
+            new GoodImageOptions { Name = "photo", Width = 4 });
+        int end = result.Text.IndexOf("\x1b\\", StringComparison.Ordinal);
+        string upload = result.Text[..(end + 2)];
+        Assert.StartsWith("\x1bP!go=u,n=photo,f=4;!", upload, StringComparison.Ordinal);
+        Assert.Equal(png, Payload(ImageProtocol.GoodImageProtocol, upload));
+        Assert.Equal(new Size(400, 200), result.Pixels);
+        Assert.Contains("\x1bP!go=r,n=photo,c=4,r=1", result.Text, StringComparison.Ordinal);
+    }
+
     [GeneratedRegex(";([^\u001b]*)\u001b\\\\")]
     private static partial Regex KittyData();
     private readonly FieldInfo cellField = typeof(Compatibility).GetField("_cellSize", BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -23,15 +101,15 @@ public sealed partial class NativeSizingTests : IDisposable {
 
     public void Dispose() => cellField.SetValue(null, previousCell);
 
-    public static TheoryData<ImageProtocol, int, int, int, int> PlacementCases {
+    public static TheoryData<ImageProtocol, int, int, int, int, string> PlacementCases {
         get {
-            TheoryData<ImageProtocol, int, int, int, int> cases = new();
+            TheoryData<ImageProtocol, int, int, int, int, string> cases = new();
             foreach (ImageProtocol protocol in new[] { ImageProtocol.KittyGraphicsProtocol, ImageProtocol.InlineImageProtocol, ImageProtocol.GoodImageProtocol }) {
-                cases.Add(protocol, 0, 0, 4, 2);
-                cases.Add(protocol, 4, 0, 4, 2);
-                cases.Add(protocol, 0, 3, 9, 3);
-                cases.Add(protocol, 4, 1, 3, 1);
-                cases.Add(protocol, 120, 0, 120, 41);
+                cases.Add(protocol, 0, 0, 4, 2, "");
+                cases.Add(protocol, 4, 0, 4, 2, "c=4");
+                cases.Add(protocol, 0, 3, 9, 3, "r=3");
+                cases.Add(protocol, 4, 1, 3, 1, "r=1");
+                cases.Add(protocol, 120, 0, 120, 41, "c=120");
             }
             return cases;
         }
@@ -39,7 +117,7 @@ public sealed partial class NativeSizingTests : IDisposable {
 
     [Theory]
     [MemberData(nameof(PlacementCases))]
-    public void NativeProtocolsPreserveOriginalPngAndDeclareDisplayCells(ImageProtocol protocol, int width, int height, int columns, int rows) {
+    public void NativeProtocolsPreserveOriginalPngAndDeclareDisplayCells(ImageProtocol protocol, int width, int height, int columns, int rows, string kittyControls) {
         byte[] png = Source("png");
         using MemoryStream source = new(png, false);
         (ImageSize Size, string Data) result = ConvertTo.ConsoleImage(protocol, source, 256, width, height, true);
@@ -48,6 +126,9 @@ public sealed partial class NativeSizingTests : IDisposable {
         Assert.Equal(rows, result.Size.Height);
         if (protocol == ImageProtocol.InlineImageProtocol) {
             Assert.Contains("width=" + columns + ";height=" + rows + ";preserveAspectRatio=1:", result.Data, StringComparison.Ordinal);
+        }
+        else if (protocol == ImageProtocol.KittyGraphicsProtocol) {
+            Assert.Equal(kittyControls, CellControls(result.Data));
         }
         else {
             Assert.Contains(",c=" + columns + ",r=" + rows, result.Data, StringComparison.Ordinal);
@@ -137,7 +218,7 @@ public sealed partial class NativeSizingTests : IDisposable {
         Assert.Equal(new Size(31, 21), result.Pixels);
         Assert.Equal(120, result.Cells.Width);
         Assert.Equal(41, result.Cells.Height);
-        Assert.Contains(",c=120,r=41", result.Text, StringComparison.Ordinal);
+        Assert.Equal("c=120", CellControls(result.Text));
         byte[] bytes = Payload(ImageProtocol.KittyGraphicsProtocol, result.Text);
         if (format == 100) {
             Assert.Equal(png, bytes);
@@ -147,6 +228,12 @@ public sealed partial class NativeSizingTests : IDisposable {
             Assert.Contains(",s=31,v=21", result.Text, StringComparison.Ordinal);
             Assert.Equal(new byte[] { 12, 34, 56 }, bytes.Take(3));
         }
+    }
+
+    private static string CellControls(string text) {
+        string header = text[..text.IndexOf(';')];
+        return string.Join(",", header.Split(',').Where(entry =>
+            entry.StartsWith("c=", StringComparison.Ordinal) || entry.StartsWith("r=", StringComparison.Ordinal)));
     }
 
     private static byte[] Source(string format, int width = 31, int height = 21) {

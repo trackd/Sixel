@@ -19,18 +19,16 @@ public static class KittyGraphics {
         ArraySegment<byte> original = ImageInputBuffer.Read(imageStream);
         using MemoryStream source = new(original.Array!, original.Offset, original.Count, writable: false);
         using ImageBackend image = ImageBackend.Load(source);
-        CellSize cell = Compatibility.GetCellSize();
-        ImageSize cells = ImageLayout.Measure(image.Width, image.Height, cell, sixel: false);
         if (ImageInputBuffer.IsPng(original) && image.FrameCount == 1) {
-            return Encode(original, cells);
+            return Encode(original, default);
         }
-        return Encode(image, cells);
+        return Encode(image, default);
     }
     public static string ImageToKitty(Image<Rgba32> image, ImageSize imageSize) {
         CellSize cell = Compatibility.GetCellSize();
-        ImageLayout layout = ImageLayout.Calculate(image.Width, image.Height,
-            imageSize.Width, imageSize.Height, cell, sixel: false);
-        return Encode(image, layout.Cells);
+        ImageLayout layout = ImageLayout.CalculateKitty(image.Width, image.Height,
+            imageSize.Width, imageSize.Height, cell);
+        return Encode(image, layout.ScaleCells);
     }
 
     internal static string Encode(Image<Rgba32> image, ImageSize imageSize) {
@@ -39,9 +37,13 @@ public static class KittyGraphics {
         return ConvertToKittyGraphics(ms.GetBuffer(), 0, checked((int)ms.Length), imageSize);
     }
     private static string ConvertToKittyGraphics(byte[] image, int offset, int length, ImageSize imageSize) {
-        string first = Constants.KittyStart + Constants.KittyPos + "t=d,q=2,c=" +
-            imageSize.Width.ToString(CultureInfo.InvariantCulture) + ",r=" +
-            imageSize.Height.ToString(CultureInfo.InvariantCulture) + ',';
+        string first = Constants.KittyStart + Constants.KittyPos + "t=d,q=2,";
+        if (imageSize.Width > 0) {
+            first += "c=" + imageSize.Width.ToString(CultureInfo.InvariantCulture) + ',';
+        }
+        if (imageSize.Height > 0) {
+            first += "r=" + imageSize.Height.ToString(CultureInfo.InvariantCulture) + ',';
+        }
         string continuation = Constants.KittyStart + "q=2,";
         int base64Length = checked((length + 2) / 3 * 4);
         int chunks = (base64Length + Constants.KittychunkSize - 1) / Constants.KittychunkSize;

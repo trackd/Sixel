@@ -82,11 +82,12 @@ public static class ConvertTo {
                 if (!autoProtocol.Contains(ImageProtocol.KittyGraphicsProtocol) && !Compatibility.TerminalSupportsKitty() && !Force) {
                     throw new InvalidOperationException("Terminal does not support Kitty, override with -Force");
                 }
-                ImageSize kittySize = constrainedSize;
+                layout = ImageLayout.CalculateKitty(image.Width, image.Height, width, height, cell);
+                ImageSize kittySize = layout.Cells;
                 if (ImageInputBuffer.IsPng(original) && image.FrameCount == 1) {
-                    return (kittySize, KittyGraphics.Encode(original, kittySize));
+                    return (kittySize, KittyGraphics.Encode(original, layout.ScaleCells));
                 }
-                return (kittySize, KittyGraphics.Encode(image, kittySize));
+                return (kittySize, KittyGraphics.Encode(image, layout.ScaleCells));
 
             case ImageProtocol.GoodImageProtocol:
                 // Preview: only when asked for, and only after DA1 announced it (or -Force).

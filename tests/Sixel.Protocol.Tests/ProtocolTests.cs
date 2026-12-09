@@ -171,7 +171,8 @@ public sealed class ProtocolTests : IDisposable {
             Assert.True(header.Contains("q=2", StringComparison.Ordinal), "Suppress terminal replies on every chunk");
             base64.Append(payload);
         }
-        Assert.True(chunks[0].Groups[1].Value.Contains("c=10,r=5", StringComparison.Ordinal), "Kitty placement dimensions");
+        Assert.DoesNotContain("c=", chunks[0].Groups[1].Value, StringComparison.Ordinal);
+        Assert.DoesNotContain("r=", chunks[0].Groups[1].Value, StringComparison.Ordinal);
         using Image<Rgba32> decoded = Image.Load<Rgba32>(Convert.FromBase64String(base64.ToString()));
         Assert.True(decoded.Metadata.DecodedImageFormat!.Name == "PNG", "f=100 must carry PNG even for BMP input");
         Assert.True(decoded[42, 37] == image[42, 37], "Chunk reassembly preserves pixels");

@@ -319,13 +319,19 @@ Describe 'Sixel Module ConvertTo-Sixel Tests' {
     }
 
     It 'Should convert an image to Kitty format' {
-        $test = ConvertTo-Sixel -Path $cog -Width 2 -Protocol KittyGraphicsProtocol -Force
+        $originalCell = [Sixel.Terminal.Compatibility]::GetCellSize()
+        try {
+            [Sixel.Terminal.Compatibility]::SetCellSize(10, 20)
+            $test = ConvertTo-Sixel -Path $cog -Width 2 -Protocol KittyGraphicsProtocol -Force
+        }
+        finally { [Sixel.Terminal.Compatibility]::SetCellSize($originalCell.PixelWidth, $originalCell.PixelHeight) }
         $test | Should-NotBeNull
         # $rec = Get-Content -Path ([System.IO.Path]::Combine($samplePath, 'cog_kitty_w2.kitty')) -Raw
         $controls = [regex]::Match([string]$test, '\x1b_G([^;]+);').Groups[1].Value.Split(',')
         $controls | Should-ContainCollection 'q=2'
         $controls | Should-ContainCollection 'c=2'
-        $controls | Should-ContainCollection "r=$($test.Height)"
+        @($controls | Where-Object { $_ -like 'r=*' }).Count | Should-Be 0
+        $test.Height | Should-Be 2
         @($controls -cmatch '^m=[01]$').Count | Should-Be 1
         # $test | Should-Be $rec
     }

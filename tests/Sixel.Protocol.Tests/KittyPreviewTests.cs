@@ -125,10 +125,10 @@ public sealed partial class KittyPreviewTests {
     }
 
     [Theory]
-    [InlineData(3, 0, 3, 1)]
-    [InlineData(0, 2, 8, 2)]
-    [InlineData(3, 2, 3, 1)]
-    public void SizingPreservesAspectRatioWithinCellConstraints(int width, int height, int columns, int rows) {
+    [InlineData(3, 0, 3, 1, "c=3")]
+    [InlineData(0, 2, 8, 2, "r=2")]
+    [InlineData(3, 2, 3, 1, "c=3")]
+    public void SizingPreservesAspectRatioWithinCellConstraints(int width, int height, int columns, int rows, string control) {
         using Image<Rgba32> image = new Image<Rgba32>(40, 20);
         using MemoryStream input = new MemoryStream();
         image.SaveAsPng(input);
@@ -141,7 +141,8 @@ public sealed partial class KittyPreviewTests {
         Assert.Equal(result.Pixels, decoded.Size);
         Assert.Equal(input.ToArray(), Decode(Packets(result.Text)));
         string header = Packets(result.Text)[0].Groups["header"].Value;
-        Assert.Contains(",c=" + columns + ",r=" + rows, header, StringComparison.Ordinal);
+        Assert.Equal(control, string.Join(",", header.Split(',').Where(entry =>
+            entry.StartsWith("c=", StringComparison.Ordinal) || entry.StartsWith("r=", StringComparison.Ordinal))));
     }
 
     [Theory]
