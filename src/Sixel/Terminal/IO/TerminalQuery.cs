@@ -15,6 +15,7 @@ internal interface IQueryTransport {
 
 /// <summary>Looks at the next pending input character without consuming it.</summary>
 internal interface IQueryInputPeek {
+    bool CanPeek { get; }
     bool TryPeek(out char value);
 }
 
@@ -30,6 +31,7 @@ internal sealed class ConsoleQueryTransport : IQueryTransport, IQueryInputMode, 
     }
     public void Wait() => Thread.Sleep(1);
     public IDisposable EnterQueryMode() => new QueryInputMode();
+    public bool CanPeek => QueryInputMode.CanPeek;
     public bool TryPeek(out char value) => QueryInputMode.TryPeek(out value);
 }
 
@@ -78,7 +80,7 @@ internal static class TerminalQuery {
             }
 
             bool fenced = query == KittyAndDeviceAttributes || query == RuntimeProbe;
-            IQueryInputPeek? peek = transport as IQueryInputPeek;
+            IQueryInputPeek? peek = transport is IQueryInputPeek { CanPeek: true } candidate ? candidate : null;
             StringBuilder sequence = new StringBuilder();
             long started = transport.ElapsedMilliseconds;
             long lastInput = started;

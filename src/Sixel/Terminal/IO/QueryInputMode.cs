@@ -37,6 +37,8 @@ internal sealed class QueryInputMode : IDisposable {
         }
     }
 
+    internal static bool CanPeek => RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
+
     /// <summary>
     /// The character of the next pending key press, without consuming it. Windows only;
     /// elsewhere there is no console peek, so callers must not drain past a fence.

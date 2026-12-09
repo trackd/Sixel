@@ -471,6 +471,7 @@ public sealed class TerminalQueryTests : IDisposable {
             Reads++;
             return input.Dequeue().Character;
         }
+        public bool CanPeek { get; init; } = true;
         public bool TryPeek(out char value) {
             value = KeyAvailable ? input.Peek().Character : '\0';
             return KeyAvailable;
@@ -542,6 +543,17 @@ public sealed class TerminalQueryTests : IDisposable {
         string reply = TerminalQuery.Read(TerminalQuery.RuntimeProbe, terminal);
         Assert.EndsWith(late, reply, StringComparison.Ordinal);
         Assert.Equal("typed", terminal.Remaining);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(20)]
+    public void WithoutPeekTheQueryStopsAtTheFenceAndLeavesFollowingInput(int arrival) {
+        FakeTransport terminal = new("\x1b[?62;4c") { CanPeek = false };
+        terminal.OnWrite = () => terminal.Enqueue("\x1b[6;20;10ttyped", arrival);
+        Assert.Equal("\x1b[?62;4c", TerminalQuery.Read(TerminalQuery.RuntimeProbe, terminal));
+        Assert.Equal(0, terminal.ElapsedMilliseconds);
+        Assert.Equal("\x1b[6;20;10ttyped", terminal.Remaining);
     }
 
     [Fact]
