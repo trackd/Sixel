@@ -68,8 +68,8 @@ cells like text and are fitted, aligned and layered by policy. The specification
 change. ConvertTo-Sixel -Protocol GoodImageProtocol gives the same default output; this cmdlet exposes
 the rest of the protocol.
 
-By default the image is resized locally to fit Width and Height, padded to whole cells and sent as one
-PNG (o=s,f=4,c,r,z=1,a=1). Output contains only protocol content, without row reservation,
+By default the source is sent at its original resolution and the terminal fits it to Width and Height
+using the render headers (o=s,f=4,c,r,z=1,a=1). Single-frame PNG bytes are preserved. Output contains only protocol content, without row reservation,
 cursor save/restore, or added newlines. Name uploads and renders by name instead,
 which also allows a crop. Render, Release, QueryLimits and Command produce the other operations.
 
@@ -116,7 +116,7 @@ Shows the middle of the image under any text already in those cells.
 ### Example 4: Let the terminal scale the original PNG
 
 ```powershell
-ConvertTo-GoodImage ./photo.png -Width 40 -Passthrough
+ConvertTo-GoodImage ./photo.png -Width 40
 ```
 
 Sends the PNG unchanged; the terminal fits it into 40 columns.
@@ -412,7 +412,7 @@ Accept wildcard characters: False
 
 ### -Resize
 
-How the image is scaled into its cells (z): NoResize, ResizeToFit (default), ResizeToFill or StretchToFill. ResizeToFit is done locally, padded to whole cells, so no gap shows. Any other policy sends the image at its own size and lets the terminal scale it.
+How the terminal scales the source into its cells (z): NoResize, ResizeToFit (default), ResizeToFill or StretchToFill. Source pixels are retained; the terminal applies resizing, alignment and background padding.
 
 ```yaml
 Type: GoodImageResize
@@ -460,7 +460,7 @@ Accept wildcard characters: False
 
 ### -Passthrough
 
-Sends the source at its own size: a single-frame PNG is sent byte for byte, anything else is re-encoded without resizing. The terminal scales it into the cells, and fills any part the image does not cover with its background.
+Retained for compatibility. Source-size transfer is now the default: a single-frame PNG is sent byte for byte, anything else is re-encoded without resizing. The terminal scales it into the cells and fills uncovered areas with its background. Specifying this switch does not change the default behavior.
 
 ```yaml
 Type: SwitchParameter

@@ -48,7 +48,7 @@ public sealed class Base64FramingTests {
         new Random(451).NextBytes(bytes);
         using MemoryStream stream = new MemoryStream(bytes, 8, length, false, exposed);
         stream.Position = Math.Min(1, length);
-        string expected = $"\u001b]1337;File=inline=1;size={length};width=12;height=3;preserveAspectRatio=0:" +
+        string expected = $"\u001b]1337;File=inline=1;size={length};width=12;height=3;preserveAspectRatio=1:" +
             Convert.ToBase64String(bytes, 8, length) + "\a";
         Assert.Equal(expected, InlineImage.ImageToInline(stream, 12, 3));
         Assert.True(stream.CanRead);
@@ -58,7 +58,7 @@ public sealed class Base64FramingTests {
     [Fact]
     public void InlineForwardOnlyShortReadsPreserveAutomaticDimensions() {
         using ForwardStream stream = new ForwardStream([1, 2, 3, 4, 5]);
-        Assert.Equal("\u001b]1337;File=inline=1;size=5;width=auto;height=auto;preserveAspectRatio=0:AQIDBAU=\a",
+        Assert.Equal("\u001b]1337;File=inline=1;size=5;width=auto;height=auto;preserveAspectRatio=1:AQIDBAU=\a",
             InlineImage.ImageToInline(stream));
         Assert.True(stream.CanRead);
     }
@@ -66,7 +66,7 @@ public sealed class Base64FramingTests {
     [Fact]
     public void InlineMemoryStreamSubclassStillRunsItsReadOverride() {
         using TransformingMemoryStream stream = new TransformingMemoryStream([1, 2, 3]);
-        Assert.Equal("\u001b]1337;File=inline=1;size=3;width=auto;height=auto;preserveAspectRatio=0:/v38\a",
+        Assert.Equal("\u001b]1337;File=inline=1;size=3;width=auto;height=auto;preserveAspectRatio=1:/v38\a",
             InlineImage.ImageToInline(stream));
         Assert.True(stream.ReadCalls > 0);
     }

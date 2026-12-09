@@ -21,7 +21,7 @@ public sealed class GoodImageBufferTests {
         using MemoryStream source = new MemoryStream(padded, 7, png.Length, false, exposed);
         source.Position = 5;
 
-        (string Text, ImageSize Cells, Size Pixels) result = GoodImage.Encode(source, new GoodImageOptions { Passthrough = true });
+        (string Text, ImageSize Cells, Size Pixels) result = GoodImage.Encode(source, new GoodImageOptions());
 
         int start = result.Text.IndexOf(";!", StringComparison.Ordinal) + 2;
         Assert.Equal(png, Convert.FromBase64String(result.Text[start..^2]));

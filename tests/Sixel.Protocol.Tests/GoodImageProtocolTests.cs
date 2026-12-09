@@ -95,7 +95,7 @@ public sealed class GoodImageProtocolTests {
         Assert.False(GoodImageReply.TryParse(response, out _));
 
     [Fact]
-    public void ConvertToReturnsOnlyTheGoodImageSequenceAndPaddedPixels() {
+    public void ConvertToReturnsSourcePixelsWithNativeGoodImageSizing() {
         (ImageSize size, string data) = ConvertTo.ConsoleImage(ImageProtocol.GoodImageProtocol, Png(31, 21), 256, 0, 0, true);
         Assert.Equal(4, size.Width);
         Assert.Equal(2, size.Height);
@@ -106,10 +106,9 @@ public sealed class GoodImageProtocolTests {
         byte[] png = Convert.FromBase64String(base64);
         Assert.Equal(new byte[] { 0x89, (byte)'P', (byte)'N', (byte)'G' }, png.Take(4).ToArray());
         using Image<Rgba32> decoded = Image.Load<Rgba32>(png);
-        Assert.Equal(40, decoded.Width);
-        Assert.Equal(40, decoded.Height);
+        Assert.Equal(31, decoded.Width);
+        Assert.Equal(21, decoded.Height);
         Assert.Equal(255, decoded[30, 20].A);
-        Assert.Equal(0, decoded[39, 39].A);
     }
 
     [Fact]
@@ -179,7 +178,6 @@ public sealed class GoodImageProtocolTests {
         MemoryStream source = Png(31, 21);
         byte[] original = source.ToArray();
         GoodImageOptions options = Options();
-        options.Passthrough = true;
         (string text, ImageSize cells, Size pixels) = GoodImage.Encode(source, options);
         Assert.Equal((4, 2), (cells.Width, cells.Height));
         Assert.Equal((31, 21), (pixels.Width, pixels.Height));

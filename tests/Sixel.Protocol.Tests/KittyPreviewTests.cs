@@ -125,20 +125,23 @@ public sealed partial class KittyPreviewTests {
     }
 
     [Theory]
-    [InlineData(3, 0, 30, 15, 3, 1)]
-    [InlineData(0, 2, 80, 40, 8, 2)]
-    [InlineData(3, 2, 30, 15, 3, 1)]
-    public void SizingPreservesAspectRatioWithinCellConstraints(int width, int height, int pixelsWide, int pixelsHigh, int columns, int rows) {
+    [InlineData(3, 0, 3, 1)]
+    [InlineData(0, 2, 8, 2)]
+    [InlineData(3, 2, 3, 1)]
+    public void SizingPreservesAspectRatioWithinCellConstraints(int width, int height, int columns, int rows) {
         using Image<Rgba32> image = new Image<Rgba32>(40, 20);
         using MemoryStream input = new MemoryStream();
         image.SaveAsPng(input);
         input.Position = 0;
         (string Text, ImageSize Cells, Size Pixels) result = KittyImage.Encode(input, new KittyImageOptions { Width = width, Height = height });
-        Assert.Equal(new Size(pixelsWide, pixelsHigh), result.Pixels);
+        Assert.Equal(new Size(40, 20), result.Pixels);
         Assert.Equal(columns, result.Cells.Width);
         Assert.Equal(rows, result.Cells.Height);
         using Image<Rgba32> decoded = Image.Load<Rgba32>(Decode(Packets(result.Text)));
         Assert.Equal(result.Pixels, decoded.Size);
+        Assert.Equal(input.ToArray(), Decode(Packets(result.Text)));
+        string header = Packets(result.Text)[0].Groups["header"].Value;
+        Assert.Contains(",c=" + columns + ",r=" + rows, header, StringComparison.Ordinal);
     }
 
     [Theory]

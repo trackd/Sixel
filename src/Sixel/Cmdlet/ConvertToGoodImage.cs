@@ -232,7 +232,6 @@ public sealed class ConvertGoodImageCmdlet : ImageInputCmdletBase {
             Name = Name,
             Action = Action.Equals("Upload", StringComparison.OrdinalIgnoreCase) ? GoodImageAction.Upload : GoodImageAction.Display,
             Format = format,
-            Passthrough = Passthrough.IsPresent,
             RequestStatus = RequestStatus.IsPresent,
             Headers = Header,
             Render = new GoodImageRender {

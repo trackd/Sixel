@@ -84,8 +84,8 @@ its acknowledgement. Resources must stay alive through the reply. A query does n
 ownership. KittySession.Execute also accepts payload-free feature queries and returns FeatureAction
 and FeatureKeys; an ordinary reply without e is not evidence that the requested extension works.
 
-Decoded images are resized in pixel space with aspect ratio preserved and no transparent cell padding.
-Native placement uses exact pixel dimensions, avoiding rounding a partial cell into a larger raster.
+Display operations keep the source pixels and use Kitty's c/r placement headers for sizing with aspect ratio preserved. Single-frame PNG display uploads preserve the original bytes. Other formats are encoded at source resolution. Explicit transmit, query and frame actions retain their raster-resizing behavior.
+Without requested dimensions, native placement keeps the exact pixel size and partial-cell footprint.
 Width/Height output properties describe occupied cells using the chosen cell metrics; PixelWidth/PixelHeight describe the actual raster.
 Explicit advanced placement controls can change the display footprint independently of those raster measurements.
 

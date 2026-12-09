@@ -52,7 +52,7 @@ public static class InlineImage {
         string widthString = width > 0 ? "width=" + width.ToString(CultureInfo.InvariantCulture) + ";" : "width=auto;";
         string heightString = height > 0 ? "height=" + height.ToString(CultureInfo.InvariantCulture) + ";" : "height=auto;";
         string prefix = Constants.InlineImageStart + "1337;File=inline=1;size=" + size + ";" +
-            widthString + heightString + "preserveAspectRatio=0:";
+            widthString + heightString + "preserveAspectRatio=1:";
         return Base64Framing.Encode(prefix, image, offset, count, s_end);
     }
 }

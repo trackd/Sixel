@@ -24,8 +24,6 @@ internal sealed class GoodImageOptions {
     internal string? Name { get; set; }
     internal GoodImageAction Action { get; set; } = GoodImageAction.Display;
     internal GoodImageFormat Format { get; set; } = GoodImageFormat.Png;
-    /// <summary>Send the source at its own size and let the terminal apply the resize policy.</summary>
-    internal bool Passthrough { get; set; }
     internal GoodImageRender Render { get; set; } = new();
     internal bool RequestStatus { get; set; }
     /// <summary>Raw headers appended to the last operation; later headers override earlier ones.</summary>
@@ -45,9 +43,12 @@ internal static class GoodImage {
     }
 
     /// <param name="original">The encoded source, sent unchanged when it is already a single-frame PNG
-    /// that needs no local resizing; null to always re-encode.</param>
+    /// without re-encoding; null to always re-encode.</param>
     internal static (string Text, ImageSize Cells, Size Pixels) Encode(ImageBackend image, byte[]? original, GoodImageOptions options) =>
         EncodeRange(image, original is null ? (ArraySegment<byte>?)null : new ArraySegment<byte>(original), options, out _);
+
+    internal static (string Text, ImageSize Cells, Size Pixels) Encode(ImageBackend image, ArraySegment<byte> original, GoodImageOptions options) =>
+        EncodeRange(image, original, options, out _);
 
     private static (string Text, ImageSize Cells, Size Pixels) EncodeRange(ImageBackend image, ArraySegment<byte>? original, GoodImageOptions options, out int scrollOffset) {
         scrollOffset = -1;
@@ -77,20 +78,14 @@ internal static class GoodImage {
         ImageLayout layout = ImageLayout.Calculate(sourceWidth, sourceHeight, options.Width, options.Height, options.Cell, sixel: false);
         ImageSize cells = layout.Cells;
 
-        // Fit is done here, exactly, padded to whole cells. Any other policy, a crop or passthrough
-        // sends the source at its own size and lets the terminal resize it into the requested cells.
-        bool fitLocally = !options.Passthrough && !requested.Crop.HasValue && requested.Resize == GoodImageResize.ResizeToFit;
-        if (fitLocally) {
-            image.Resize(layout.Pixels.Width, layout.Pixels.Height, 0);
-            image.Pad(cells, options.Cell);
-        }
-        else if (requested.Resize != GoodImageResize.ResizeToFit) {
+        // Keep uploaded pixels unchanged. The render operation owns resizing, padding and alignment.
+        if (requested.Resize != GoodImageResize.ResizeToFit) {
             cells = new ImageSize(options.Width > 0 ? options.Width : cells.Width, options.Height > 0 ? options.Height : cells.Height);
         }
         Size pixels = new(image.Width, image.Height);
 
         ArraySegment<byte> body;
-        if (options.Format == GoodImageFormat.Png && !fitLocally && original is { } originalBuffer &&
+        if (options.Format == GoodImageFormat.Png && original is { } originalBuffer &&
             IsPng(originalBuffer) && image.FrameCount == 1) {
             body = originalBuffer;
         }
@@ -155,25 +150,7 @@ internal static class GoodImage {
 
     internal static bool IsPng(byte[] data) => IsPng(new ArraySegment<byte>(data));
 
-    private static bool IsPng(ArraySegment<byte> data) {
-        byte[] bytes = data.Array!;
-        int start = data.Offset;
-        return data.Count >= 8 && bytes[start] == 0x89 && bytes[start + 1] == (byte)'P' &&
-            bytes[start + 2] == (byte)'N' && bytes[start + 3] == (byte)'G' && bytes[start + 4] == 0x0D &&
-            bytes[start + 5] == 0x0A && bytes[start + 6] == 0x1A && bytes[start + 7] == 0x0A;
-    }
+    private static bool IsPng(ArraySegment<byte> data) => ImageInputBuffer.IsPng(data);
 
-    internal static ArraySegment<byte> ReadBuffer(Stream source) {
-        // Only bypass reads for the BCL type: subclasses may transform bytes in Read/CopyTo.
-        if (source.GetType() == typeof(MemoryStream) && ((MemoryStream)source).TryGetBuffer(out ArraySegment<byte> bytes)) {
-            source.Position = source.Length;
-            return bytes;
-        }
-        if (source.CanSeek) {
-            source.Position = 0;
-        }
-        using MemoryStream buffer = new();
-        source.CopyTo(buffer);
-        return new ArraySegment<byte>(buffer.GetBuffer(), 0, checked((int)buffer.Length));
-    }
+    internal static ArraySegment<byte> ReadBuffer(Stream source) => ImageInputBuffer.Read(source);
 }

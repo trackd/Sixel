@@ -30,7 +30,13 @@ internal sealed class KittyImageOptions {
 
 internal static class KittyImage {
     internal static (string Text, ImageSize Cells, Size Pixels) Encode(Stream source, KittyImageOptions options) {
-        using ImageBackend image = ImageBackend.Load(source);
+        bool nativeSizing = options.Action == 'T';
+        ArraySegment<byte> original = default;
+        if (nativeSizing && options.Format == 100 && !options.Animate) {
+            original = ImageInputBuffer.Read(source);
+        }
+        using MemoryStream? encodedSource = original.Array is null ? null : new MemoryStream(original.Array, original.Offset, original.Count, writable: false);
+        using ImageBackend image = ImageBackend.Load(encodedSource ?? source);
 
         if (options.Animate && (options.ImageId == 0 || options.ImageNumber != 0 || options.Action != 'T')) {
             throw new ArgumentException("Animation requires -ImageId and the TransmitAndDisplay action.", nameof(options));
@@ -42,7 +48,10 @@ internal static class KittyImage {
             throw new ArgumentException("Placeholders require -ImageId, TransmitAndDisplay, and normal cursor movement.", nameof(options));
         }
         ImageLayout layout = ImageLayout.Calculate(image.Width, image.Height, options.Width, options.Height, options.Cell, sixel: false);
-        image.Resize(layout.Pixels.Width, layout.Pixels.Height, 0);
+        if (!nativeSizing) {
+            // Explicit uploads and frame commands retain their raster-size semantics.
+            image.Resize(layout.Pixels.Width, layout.Pixels.Height, 0);
+        }
         List<string> controls = new List<string> { "a=" + options.Action, Number('q', options.Quiet), Number('f', options.Format), "t=d" };
         if (options.ImageId != 0) {
             controls.Add(Number('i', options.ImageId));
@@ -59,15 +68,20 @@ internal static class KittyImage {
         if (options.NoCursorMove) {
             controls.Add("C=1");
         }
-        // Native pixel placement avoids stretching the last partial cell. c/r are
-        // only required for a virtual placement, which preserves aspect ratio.
         if (options.Placeholder) {
             controls.AddRange(["U=1", Number('c', layout.Cells.Width), Number('r', layout.Cells.Height)]);
+        }
+        else if (nativeSizing && (options.Width > 0 || options.Height > 0)) {
+            controls.AddRange([Number('c', layout.Cells.Width), Number('r', layout.Cells.Height)]);
         }
         controls.AddRange(options.Control);
         using StringWriter result = new StringWriter(CultureInfo.InvariantCulture);
         int firstFrame = options.Animate ? image.FirstAnimationFrame : 0;
-        WriteFrame(result, image, firstFrame, controls, options);
+        ArraySegment<byte>? png = null;
+        if (original.Array is not null && ImageInputBuffer.IsPng(original) && image.FrameCount == 1) {
+            png = original;
+        }
+        WriteFrame(result, image, firstFrame, controls, options, png);
         if (options.Animate && image.FrameCount - firstFrame > 1) {
             string id = Number('i', options.ImageId);
             string quiet = Number('q', options.Quiet);
@@ -86,7 +100,7 @@ internal static class KittyImage {
         if (options.Placeholder) {
             result.Write(KittyPlaceholder.Encode(options.ImageId, options.PlacementId, layout.Cells.Width, layout.Cells.Height));
         }
-        return (result.ToString(), layout.Cells, layout.Pixels);
+        return (result.ToString(), layout.Cells, new Size(image.Width, image.Height));
     }
 
     private static int AnimationDelay(ImageBackend image, int index) {
@@ -95,9 +109,9 @@ internal static class KittyImage {
         return delay <= 0 ? GifTiming.DefaultDelay : delay;
     }
 
-    private static void WriteFrame(TextWriter writer, ImageBackend image, int index, List<string> controls, KittyImageOptions options) {
+    private static void WriteFrame(TextWriter writer, ImageBackend image, int index, List<string> controls, KittyImageOptions options, ArraySegment<byte>? png = null) {
         if (options.Format == 100) {
-            KittyProtocol.WriteRange(writer, controls, image.FramePngBuffer(index), options.Tmux, options.ChunkSize);
+            KittyProtocol.WriteRange(writer, controls, png ?? image.FramePngBuffer(index), options.Tmux, options.ChunkSize);
             return;
         }
 #if NET472

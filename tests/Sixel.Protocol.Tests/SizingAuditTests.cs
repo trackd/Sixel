@@ -37,11 +37,11 @@ public sealed partial class SizingAuditTests : IDisposable {
     }
 
     [Theory]
-    [InlineData(0, 0, 11, 23)]
-    [InlineData(7, 0, 9, 23)]
-    [InlineData(0, 3, 11, 23)]
-    [InlineData(7, 3, 9, 17)]
-    public void RasterMetadataMatchesIndependentlyDecodedPayloads(int columns, int rows, int cellWidth, int cellHeight) {
+    [InlineData(0, 0, 11, 23, 2, 1)]
+    [InlineData(7, 0, 9, 23, 7, 3)]
+    [InlineData(0, 3, 11, 23, 8, 3)]
+    [InlineData(7, 3, 9, 17, 7, 3)]
+    public void PlacementMetadataDistinguishesSourcePixelsFromDisplayCells(int columns, int rows, int cellWidth, int cellHeight, int expectedColumns, int expectedRows) {
         cellField.SetValue(null, new CellSize { PixelWidth = cellWidth, PixelHeight = cellHeight });
         foreach (ImageProtocol protocol in new[] { ImageProtocol.Sixel, ImageProtocol.KittyGraphicsProtocol, ImageProtocol.InlineImageProtocol, ImageProtocol.GoodImageProtocol }) {
             using Image<Rgba32> image = new Image<Rgba32>(13, 11, new Rgba32(12, 34, 56));
@@ -68,9 +68,15 @@ public sealed partial class SizingAuditTests : IDisposable {
                 using Image<Rgba32> decoded = Image.Load<Rgba32>(Convert.FromBase64String(base64));
                 width = decoded.Width;
                 height = decoded.Height;
+                Assert.Equal(13, width);
+                Assert.Equal(11, height);
             }
-            Assert.Equal((width + cellWidth - 1) / cellWidth, result.Size.Width);
-            Assert.Equal((height + cellHeight - 1) / cellHeight, result.Size.Height);
+            if (protocol == ImageProtocol.Sixel) {
+                Assert.Equal((width + cellWidth - 1) / cellWidth, result.Size.Width);
+                Assert.Equal((height + cellHeight - 1) / cellHeight, result.Size.Height);
+            }
+            Assert.Equal(expectedColumns, result.Size.Width);
+            Assert.Equal(expectedRows, result.Size.Height);
             if (columns > 0) {
                 Assert.InRange(result.Size.Width, 1, columns);
             }

@@ -98,6 +98,10 @@ See `Get-Help <command> -Full` for parameters and examples.
 `[Sixel.Terminal.Compatibility]::SetCellSize(width, height)` rather than letting
 Sixel query the terminal.
 
+Kitty, inline images and Good Image use protocol headers to size the original image
+in the terminal. Supported source payloads pass through unchanged; other formats
+are converted without resizing. Sixel, blocks and braille need local raster sizing.
+
 ## Authors
 
 **[@trackd](https://github.com/trackd)**  

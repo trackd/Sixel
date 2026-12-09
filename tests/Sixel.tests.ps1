@@ -168,7 +168,8 @@ Describe 'Kitty preview' {
         $imageStream = [System.IO.File]::OpenRead($cog)
         try {
             $preview = ConvertTo-Kitty -Stream $imageStream -Width 2 -CellWidth 10 -CellHeight 20 -Format Rgba -Compress -ImageId 42 -ErrorAction Stop
-            $preview.PixelWidth | Should-Be 20
+            $preview.PixelWidth | Should-Be 467
+            $preview.PixelHeight | Should-Be 474
             $preview.Width | Should-Be 2
             $preview.ImageId | Should-Be 42
             $preview | Should-MatchString 'q=2'
@@ -314,7 +315,7 @@ Describe 'Sixel Module ConvertTo-Sixel Tests' {
         $test = ConvertTo-Sixel -Path $cog -Width 2 -Protocol InlineImageProtocol -Force
         $test.Width | Should-Be 2
         $test.Height | Should-BeGreaterThan 0
-        $test | Should-MatchString "width=2;height=$($test.Height);preserveAspectRatio=0:"
+        $test | Should-MatchString "width=2;height=$($test.Height);preserveAspectRatio=1:"
     }
 
     It 'Should convert an image to Kitty format' {
@@ -367,11 +368,11 @@ Describe 'Sixel Module ConvertTo-GoodImage Tests' {
         $st = "$esc\"
     }
 
-    It 'Fits locally and returns an unwrapped oneshot like ConvertTo-Sixel' {
+    It 'Delegates fitting to the terminal and returns the original pixel dimensions' {
         $test = ConvertTo-GoodImage -Path $cog -Width 4 -CellWidth 10 -CellHeight 20 -Force -ErrorAction Stop
         $test.Width | Should-Be 4
-        $test.PixelWidth | Should-Be 40
-        $test.PixelHeight | Should-Be ($test.Height * 20)
+        $test.PixelWidth | Should-Be 467
+        $test.PixelHeight | Should-Be 474
         [string]$test | Should-MatchString ('\A' + [regex]::Escape("$($esc)P!go=s,f=4,c=4,r=$($test.Height),z=1,a=1;!"))
         ([string]$test).EndsWith($st) | Should-BeTrue
     }
@@ -421,9 +422,11 @@ Describe 'Sixel Module ConvertTo-GoodImage Tests' {
 
     It 'Sends raw RGBA with its pixel size' {
         $test = ConvertTo-GoodImage -Path $cog -Width 2 -CellWidth 10 -CellHeight 20 -Format Rgba -NoCursorMove -Force -ErrorAction Stop
-        [string]$test | Should-BeLikeString "$($esc)P!go=s,f=3,w=20,h=$($test.PixelHeight),c=2,r=$($test.Height),z=1,a=1;!*"
+        $test.PixelWidth | Should-Be 467
+        $test.PixelHeight | Should-Be 474
+        [string]$test | Should-BeLikeString "$($esc)P!go=s,f=3,w=467,h=474,c=2,r=$($test.Height),z=1,a=1;!*"
         $body = ([string]$test).Split('!')[-1].TrimEnd($st.ToCharArray())
-        [Convert]::FromBase64String($body).Length | Should-Be (20 * $test.PixelHeight * 4)
+        [Convert]::FromBase64String($body).Length | Should-Be (467 * 474 * 4)
     }
 
     It 'Crops only named images' {

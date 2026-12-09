@@ -67,8 +67,8 @@ Good Image Protocol（DCS ! g）的预览编码器。这是一种以单元格为
 占用单元格，并按策略进行适配、对齐和分层。该规范仍处于 alpha 阶段，可能会变化。
 ConvertTo-Sixel -Protocol GoodImageProtocol 生成相同的默认输出；此 cmdlet 提供协议的其余部分。
 
-默认情况下，图像会在本地缩放以适应 Width 和 Height，填充到完整的单元格，并作为一个 PNG 发送
-（o=s,f=4,c,r,z=1,a=1）。输出仅包含协议内容，不预留行、不保存或恢复光标，也不添加换行。
+默认按来源分辨率发送，由终端通过渲染头适配 Width 和 Height（o=s,f=4,c,r,z=1,a=1），单帧 PNG 字节保持不变。
+输出仅包含协议内容，不预留行、不保存或恢复光标，也不添加换行。
 指定 Name 时改为按名称上传并渲染，这样还可以裁剪。
 Render、Release、QueryLimits 和 Command 生成其他操作。
 
@@ -113,7 +113,7 @@ ConvertTo-GoodImage ./assets/cog.png -Name cog -Crop 130,130,210,210 -Width 8 -H
 ### 示例 4：由终端缩放原始 PNG
 
 ```powershell
-ConvertTo-GoodImage ./photo.png -Width 40 -Passthrough
+ConvertTo-GoodImage ./photo.png -Width 40
 ```
 
 原样发送 PNG；由终端将其适配到 40 列。
@@ -409,7 +409,7 @@ Accept wildcard characters: False
 
 ### -Resize
 
-图像缩放到其单元格中的方式（z）：NoResize、ResizeToFit（默认）、ResizeToFill 或 StretchToFill。ResizeToFit 在本地完成并填充到完整的单元格，因此不会出现空隙。其他策略会以图像自身尺寸发送，由终端缩放。
+终端将来源缩放到单元格中的方式（z）：NoResize、ResizeToFit（默认）、ResizeToFill 或 StretchToFill。保留来源像素，由终端完成缩放、对齐和背景填充。
 
 ```yaml
 Type: GoodImageResize
@@ -457,7 +457,7 @@ Accept wildcard characters: False
 
 ### -Passthrough
 
-以来源自身的尺寸发送：单帧 PNG 逐字节原样发送，其他格式重新编码但不缩放。由终端将其缩放到单元格中，并用背景色填充图像未覆盖的部分。
+为兼容性保留。现在默认按来源尺寸发送：单帧 PNG 逐字节原样发送，其他格式重新编码但不缩放。由终端完成缩放和背景填充；指定此开关不会改变默认行为。
 
 ```yaml
 Type: SwitchParameter

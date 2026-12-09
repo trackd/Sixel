@@ -49,8 +49,9 @@ Describe 'Windows PowerShell System.Drawing backend' -Tag 'Integration', 'Window
         ($png[0..7] -join ',') | Should-Be '137,80,78,71,13,10,26,10'
         $drawing.StreamOpen | Should-BeTrue
     }
-    It 'Resizes PNG output while preserving aspect ratio' {
-        $drawing.ResizedSize -join ',' | Should-Be '6,2'
+    It 'Keeps source PNG pixels and sizes the display with protocol headers' {
+        $drawing.ResizedSize -join ',' | Should-Be '3,1'
+        $drawing.ResizedPlacement -join ',' | Should-Be '6,2'
     }
     It 'Retains colored text fallbacks for terminals without image protocols' {
         $drawing.Blocks | Should-MatchString '\x1b\[38;2;255;0;0m'
@@ -102,6 +103,6 @@ Describe 'Windows PowerShell System.Drawing backend' -Tag 'Integration', 'Window
     }
     It 'Reports invalid image input through the cmdlet error stream' {
         $drawing.InvalidFailed | Should-BeTrue
-        $drawing.InlineAnimationRejected | Should-BeTrue
+        $drawing.InlineAnimationPreserved | Should-BeTrue
     }
 }

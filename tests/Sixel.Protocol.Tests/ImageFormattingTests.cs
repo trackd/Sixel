@@ -52,8 +52,7 @@ public sealed class ImageFormattingTests {
         (string Text, ImageSize Cells, Size Pixels) encoded = GoodImage.Encode(source, new GoodImageOptions {
             Name = "preview",
             Action = GoodImageAction.Upload,
-            Format = GoodImageFormat.Rgb,
-            Passthrough = true
+            Format = GoodImageFormat.Rgb
         }, out int scrollOffset);
         Assert.Equal(-1, scrollOffset);
         Assert.Equal("\u001bP!go=u,n=preview,f=2,w=1,h=1;!AAAA\u001b\\", encoded.Text);

@@ -107,7 +107,7 @@ public sealed class PngFrameBufferTests {
     public void GoodImageAndInlineRangesExcludeUnusedPngBufferBytes() {
         ArraySegment<byte> range = new ArraySegment<byte>(new byte[] { 99, 1, 2, 3, 99, 99 }, 1, 3);
         Assert.Equal("\u001bP!go=s,f=4;!AQID\u001b\\", GoodImageProtocol.EncodeRange(["o=s", "f=4"], range));
-        Assert.Equal("\u001b]1337;File=inline=1;size=3;width=2;height=1;preserveAspectRatio=0:AQID\a", InlineImage.ImageToInline(range, 2, 1));
+        Assert.Equal("\u001b]1337;File=inline=1;size=3;width=2;height=1;preserveAspectRatio=1:AQID\a", InlineImage.ImageToInline(range, 2, 1));
         string upload = GoodImageProtocol.UploadRange("sample", range, GoodImageFormat.Rgb, 1, 1);
         Assert.EndsWith(";!AQID\u001b\\", upload, StringComparison.Ordinal);
         Assert.Throws<ArgumentException>(() => GoodImageProtocol.UploadRange("sample", range, GoodImageFormat.Rgb, 2, 1));

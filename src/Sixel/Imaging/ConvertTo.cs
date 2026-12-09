@@ -53,8 +53,13 @@ public static class ConvertTo {
             }
             protocol = ImageProtocolHelper.GetBestSupported(supported, Compatibility.GetRuntimeCapabilities().Kitty == true);
         }
-        // Load the image once to avoid duplicate loading
-        using ImageBackend image = ImageBackend.Load(imageStream);
+        ArraySegment<byte> original = default;
+        if (protocol is ImageProtocol.KittyGraphicsProtocol or ImageProtocol.InlineImageProtocol or ImageProtocol.GoodImageProtocol) {
+            original = ImageInputBuffer.Read(imageStream);
+        }
+        using MemoryStream? encodedSource = original.Array is null ? null : new MemoryStream(original.Array, original.Offset, original.Count, writable: false);
+        // Decode once for validation and dimensions; preserve encoded bytes for native sizing.
+        using ImageBackend image = ImageBackend.Load(encodedSource ?? imageStream);
 
         CellSize cell = Compatibility.GetCellSize();
         ImageLayout layout = ImageLayout.Calculate(image.Width, image.Height, width, height,
@@ -77,10 +82,10 @@ public static class ConvertTo {
                 if (!autoProtocol.Contains(ImageProtocol.KittyGraphicsProtocol) && !Compatibility.TerminalSupportsKitty() && !Force) {
                     throw new InvalidOperationException("Terminal does not support Kitty, override with -Force");
                 }
-                // Explicit placement matches the padded raster exactly.
                 ImageSize kittySize = constrainedSize;
-                image.Resize(layout.Pixels.Width, layout.Pixels.Height, 0);
-                image.Pad(kittySize, cell);
+                if (ImageInputBuffer.IsPng(original) && image.FrameCount == 1) {
+                    return (kittySize, KittyGraphics.Encode(original, kittySize));
+                }
                 return (kittySize, KittyGraphics.Encode(image, kittySize));
 
             case ImageProtocol.GoodImageProtocol:
@@ -88,16 +93,16 @@ public static class ConvertTo {
                 if (!Compatibility.TerminalSupportsGoodImageProtocol() && !Force) {
                     throw new InvalidOperationException("Terminal did not announce the Good Image Protocol (DA1 90), override with -Force");
                 }
-                // Fit locally into padded cells, top-left aligned; ConvertTo-GoodImage exposes the rest.
-                (string Text, ImageSize Cells, Size Pixels) gip = GoodImage.Encode(image, null, new GoodImageOptions { Width = width, Height = height, Cell = cell });
+                (string Text, ImageSize Cells, Size Pixels) gip = GoodImage.Encode(image, original, new GoodImageOptions { Width = width, Height = height, Cell = cell });
                 return (gip.Cells, gip.Text);
 
             case ImageProtocol.InlineImageProtocol:
                 if (!autoProtocol.Contains(ImageProtocol.InlineImageProtocol) && !Force) {
                     throw new InvalidOperationException("Terminal does not support Inline Image, override with -Force");
                 }
-                image.Resize(layout.Pixels.Width, layout.Pixels.Height, 0);
-                image.Pad(layout.Cells, cell);
+                if (ImageInputBuffer.IsInlineFormat(original) && (!ImageInputBuffer.IsPng(original) || image.FrameCount == 1)) {
+                    return (layout.Cells, InlineImage.ImageToInline(original, layout.Cells.Width, layout.Cells.Height));
+                }
                 return (layout.Cells, image.InlineText(layout.Cells));
 
             case ImageProtocol.Blocks:

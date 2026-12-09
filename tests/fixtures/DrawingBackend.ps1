@@ -77,14 +77,15 @@ for ($index = 0; $index -lt $gifBytes.Length; $index++) { $gifBytes[$index] = [C
 $gifStream = New-Object IO.MemoryStream (,$gifBytes)
 try { $gif = ConvertTo-SixelGif -Stream $gifStream -MaxColors 2 -Force -ErrorAction Stop }
 finally { $gifStream.Dispose() }
-$inlineAnimationRejected = $false
+$inlineAnimationPreserved = $false
 $gifStream = New-Object IO.MemoryStream (,$gifBytes)
 try {
     $animated = ConvertTo-Kitty -Stream $gifStream -Animate -ImageId 9 -Format Rgba -CellWidth 1 -CellHeight 1 -Force -ErrorAction Stop
     $animatedPng = ConvertTo-Kitty -Stream $gifStream -ImageId 9 -Animate -Format Png -Compress -CellWidth 1 -CellHeight 1 -Force -ErrorAction Stop
     $gifStream.Position = 0
-    try { $null = ConvertTo-Sixel -Stream $gifStream -Protocol InlineImageProtocol -Force -ErrorAction Stop }
-    catch { $inlineAnimationRejected = $_.Exception.Message -like '*inline animation requires PowerShell 7*' }
+    $inlineAnimation = ConvertTo-Sixel -Stream $gifStream -Protocol InlineImageProtocol -Force -ErrorAction Stop
+    $inlinePayload = [regex]::Match([string]$inlineAnimation, 'File=[^:]*:(?<payload>[A-Za-z0-9+/=]+)').Groups['payload'].Value
+    $inlineAnimationPreserved = $inlinePayload -ceq [Convert]::ToBase64String($gifBytes)
 }
 finally { $gifStream.Dispose() }
 $pngAnimationFrames = @(
@@ -161,11 +162,12 @@ $result = [ordered]@{
     InlineAlpha = $inlineAlpha
     LegacyKitty = [Convert]::ToBase64String((Get-KittyPayload ([string]$legacyKitty)))
     ResizedSize = $resizedSize
+    ResizedPlacement = @($resized.Width, $resized.Height)
     GifFrames = $gif.FrameCount
     GifDelay = $gif.Delay
     Animated = [string]$animated
     PngAnimationFrames = $pngAnimationFrames
-    InlineAnimationRejected = $inlineAnimationRejected
+    InlineAnimationPreserved = $inlineAnimationPreserved
     InvalidFailed = $invalidFailed
 }
 $result | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $ResultPath -Encoding UTF8

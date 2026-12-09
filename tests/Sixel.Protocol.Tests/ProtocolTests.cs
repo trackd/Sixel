@@ -136,11 +136,11 @@ public sealed class ProtocolTests : IDisposable {
             if (protocol == ImageProtocol.InlineImageProtocol) {
                 Match match = Patterns.Inline().Match(output.Data);
                 Assert.True(match.Success, "Inline OSC must end with BEL");
-                Assert.True(match.Groups[1].Value.Contains("width=4;height=2;preserveAspectRatio=0", StringComparison.Ordinal), "Explicit inline cell geometry");
+                Assert.True(match.Groups[1].Value.Contains("width=4;height=2;preserveAspectRatio=1", StringComparison.Ordinal), "Aspect-preserving inline cell geometry");
                 byte[] bytes = Convert.FromBase64String(match.Groups[2].Value);
                 using Image<Rgba32> decoded = Image.Load<Rgba32>(bytes);
-                Assert.True(decoded.Width == 40 && decoded.Height == 40, "Inline raster matches placement");
-                Assert.True(decoded[30, 20].A == 255 && decoded[39, 39].A == 0, "Pad only outside natural content");
+                Assert.True(decoded.Width == 31 && decoded.Height == 21, "Terminal scales the original inline raster");
+                Assert.Equal(input.ToArray(), bytes);
                 Assert.True(match.Groups[1].Value.Contains("size=" + bytes.Length.ToString(CultureInfo.InvariantCulture) + ";", StringComparison.Ordinal), "Inline byte length");
             }
         }
