@@ -555,10 +555,8 @@ Kitty 转义序列。解码图像的输出还带有 Width、Height、PixelWidth�
 
 预览 API。导入和补全是被动的。第一次符合条件的 ConsoleHost 执行会探测一次；待处理的输入、重定向、已知的输入读取调用栈或 Force 会跳过探测。显式调用 RefreshTerminalInfo 可以刷新缓存。异常延迟的回复和并发的输入读取器仍然是已知限制。
 非零图像 ID 由调用方管理；保留多个图像时请使用不同的 ID。
-KittyTransfer 提供可释放的本地资源创建。KittyResponse 和 KittySession 支持确认解析和调用方拥有的交换；请参阅预览指南。输入路由和实时终端状态仍由应用程序负责。
+KittyTransfer 提供可释放的本地资源创建。KittyResponse 和 KittySession 支持确认解析和调用方拥有的交换。输入路由和实时终端状态仍由应用程序负责。
 
 ## RELATED LINKS
 
 [Kitty 图形协议](https://sw.kovidgoyal.net/kitty/graphics-protocol/)
-
-[预览指南](../kitty-preview.md)

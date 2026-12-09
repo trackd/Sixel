@@ -566,10 +566,8 @@ Kitty escape sequences. Decoded image output also has Width, Height, PixelWidth,
 
 Preview API. Import and completion are passive. The first eligible ConsoleHost execution probes once; pending input, redirection, known input-reader call stacks, or Force skip probing. Explicit RefreshTerminalInfo can refresh the cache. Exceptionally late replies and concurrent input readers remain a limitation.
 Nonzero image IDs are caller-managed; use distinct IDs when retaining multiple images.
-KittyTransfer provides disposable local resource creation. KittyResponse and KittySession support acknowledgement parsing and caller-owned exchanges; see the preview guide. Input routing and live terminal state remain application-owned.
+KittyTransfer provides disposable local resource creation. KittyResponse and KittySession support acknowledgement parsing and caller-owned exchanges. Input routing and live terminal state remain application-owned.
 
 ## RELATED LINKS
 
 [Kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/)
-
-[Preview guide](../kitty-preview.md)
