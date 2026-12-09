@@ -2,12 +2,26 @@ using System.Management.Automation;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Sixel.Cmdlet;
+using Sixel.Terminal;
 using Sixel.Terminal.Models;
 using Xunit;
 
 namespace Sixel.Protocol.Tests;
 
 public sealed class GifCmdletLifecycleTests {
+    [Fact]
+    public void ConsoleCancellationStopsConversionAndItsDownloader() {
+        using ConvertSixelGifCmdlet cmdlet = new();
+        cmdlet.GetType().GetMethod("OnCancelKeyPress", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(cmdlet, [null, null]);
+        ImageDownload download = (ImageDownload)typeof(ImageInputCmdletBase)
+            .GetField("download", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(cmdlet)!;
+        // A null URI would fail immediately if cancellation were not wired to the downloader.
+        Assert.Throws<OperationCanceledException>(() => download.Read(null, Timeout.InfiniteTimeSpan));
+        // No terminal probing, conversion or output after cancellation.
+        Invoke(cmdlet, "ProcessImageRecord");
+    }
+
     [Fact]
     public async Task PipelineStopCancelsPlaybackAndPreventsFollowingRecords() {
         TaskCompletionSource started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

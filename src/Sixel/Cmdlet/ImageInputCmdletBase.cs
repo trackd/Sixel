@@ -41,7 +41,10 @@ public abstract class ImageInputCmdletBase : PSCmdlet {
 
     protected abstract void ProcessImageRecord();
 
-    protected override void StopProcessing() => download.Stop();
+    protected override void StopProcessing() => CancelDownload();
+
+    /// <summary>Cancels a pending URL download and prevents later downloads for this invocation.</summary>
+    protected void CancelDownload() => download.Stop();
 
     /// <summary>
     /// Opens the image for the bound parameter set. A caller's stream is rewound but

@@ -95,7 +95,13 @@ public sealed class ConvertSixelGifCmdlet : ImageInputCmdletBase, IDisposable {
             return;
         }
         TerminalExecution.Prepare(this, Force.IsPresent);
-        Stream imageStream = OpenImage(Path, Stream, Url, null, Timeout, InputObject);
+        Stream imageStream;
+        try {
+            imageStream = OpenImage(Path, Stream, Url, null, Timeout, InputObject);
+        }
+        catch (OperationCanceledException) when (_stopping) {
+            return;
+        }
         WriteObject(GifToSixel.ConvertGif(imageStream, MaxColors, Width, LoopCount));
     }
     protected override void StopProcessing() {
@@ -109,6 +115,8 @@ public sealed class ConvertSixelGifCmdlet : ImageInputCmdletBase, IDisposable {
         Console.CancelKeyPress -= OnCancelKeyPress;
         GC.SuppressFinalize(this);
     }
-    private void OnCancelKeyPress(object? sender, ConsoleCancelEventArgs args) =>
+    private void OnCancelKeyPress(object? sender, ConsoleCancelEventArgs args) {
         _stopping = true;
+        CancelDownload();
+    }
 }
