@@ -22,8 +22,17 @@ internal sealed class ImageDownload {
     internal static ImageDownload ForSession(string session) =>
         new(s_sessions.GetOrAdd(session, static _ => CreateClient()));
 
-    // Timeouts come from each Read's cancellation, not the client.
-    private static HttpClient CreateClient() => new() { Timeout = Timeout.InfiniteTimeSpan };
+    // Session clients outlive individual downloads; renew connections to refresh DNS.
+    // Timeouts still come from each Read's cancellation, not the client.
+    private static HttpClient CreateClient() {
+#if NET472
+        return new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+#else
+        return new HttpClient(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) }) {
+            Timeout = Timeout.InfiniteTimeSpan
+        };
+#endif
+    }
 
     internal MemoryStream Read(Uri? uri, TimeSpan timeout) {
         using CancellationTokenSource cancellation = new CancellationTokenSource(timeout);
