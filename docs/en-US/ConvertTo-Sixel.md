@@ -40,12 +40,15 @@ ConvertTo-Sixel -InputObject <String> [-MaxColors <int>] [-Width <int>] [-Height
 
 ## DESCRIPTION
 
-The `ConvertTo-Sixel` converts an image to display in the console.  
+Converts images for display in the terminal, automatically choosing a supported
+image protocol. Use Protocol to select one yourself, including text blocks or braille.
 
-Windows PowerShell 5.1 uses System.Drawing for BMP, GIF, JPEG, PNG, and TIFF input.
-Static Sixel, Kitty, and inline output are supported. Animated inline images require
-PowerShell 7; use ConvertTo-SixelGif or ConvertTo-Kitty -Animate for GIF animation on
-Windows PowerShell. PowerShell 7 retains ImageSharp and its additional input formats.
+Specify Width or Height to resize an image while preserving its aspect ratio.
+Omit both dimensions to keep its original size.
+
+Windows PowerShell 5.1 supports BMP, GIF, JPEG, PNG, and TIFF input. Animated inline
+images require PowerShell 7; use ConvertTo-SixelGif or ConvertTo-Kitty -Animate for
+GIF animation on Windows PowerShell 5.1.
 
 ## EXAMPLES
 
@@ -71,8 +74,8 @@ Converts a local file.
 PS C:\> ConvertTo-Sixel -Path C:\files\smiley.png -Width 20 -Protocol GoodImageProtocol
 ```
 
-Preview: draws the image with the Good Image Protocol (`DCS ! g`) in a terminal that lists
-code 90 in its DA1 reply, such as Contour with `images: good_image_protocol: true`.  
+Displays the image using the preview Good Image Protocol in a compatible terminal.
+In Contour, enable `images.good_image_protocol` in the terminal configuration.
 
 ## PARAMETERS
 
@@ -160,11 +163,7 @@ Accept wildcard characters: False
 
 ### -Width
 
-Width of the image in character cells, the height will be scaled to maintain aspect ratio.  
-
-An explicit positive dimension can enlarge or shrink the image. If Width and Height are both omitted or zero, the source keeps its native pixel size; occupied cells are rounded up without resizing the raster.
-
-if both Width and Height are given then it will clamp to the smaller.  
+Image width in terminal columns. Resizes while preserving aspect ratio. When Height is also specified, the image fits within both bounds. Omit both dimensions or set them to zero to keep the original size.
 
 ```yaml
 Type: int
@@ -180,9 +179,7 @@ Accept wildcard characters: False
 
 ### -Height
 
-Height of the image in character cells, the width will be scaled to maintain aspect ratio.  
-An explicit positive dimension can enlarge or shrink the image. If Width and Height are both omitted or zero, the source keeps its native pixel size.
-if both Width and Height are given then it will clamp to the smaller.  
+Image height in terminal rows. Resizes while preserving aspect ratio. When Width is also specified, the image fits within both bounds. Omit both dimensions or set them to zero to keep the original size.
 
 ```yaml
 Type: int
@@ -198,7 +195,7 @@ Accept wildcard characters: False
 
 ### -Force
 
-Attempt conversion even if the terminal does not support the selected protocol, and skip automatic terminal probing. Uses cached/environment information and fallback cell sizing when measurements are unavailable. Does not consume the session's first probe attempt.
+Skips terminal compatibility checks. Use this when you know the terminal supports the requested protocol or operation.
 
 ```yaml
 Type: SwitchParameter
@@ -214,14 +211,7 @@ Accept wildcard characters: False
 
 ### -Protocol
 
-Select the image protocol to output.  
-Supports Sixel, InlineImageProtocol, KittyGraphicsProtocol, Blocks, Braille and
-GoodImageProtocol (preview)  
-
-It will attempt to autoselect the supported image protocol for your terminal.  
-GoodImageProtocol is a preview of an alpha specification and is never autoselected. It needs
-the terminal to list code 90 in its DA1 reply, or -Force. The image is sent as one PNG
-(o=s,f=4) with its cell size and top-left alignment. Native size is preserved by default; explicit dimensions enable fit-to-cell resizing.
+Selects Sixel, InlineImageProtocol, KittyGraphicsProtocol, Blocks, Braille, or GoodImageProtocol (preview). By default, a supported protocol is selected automatically. GoodImageProtocol requires a compatible terminal and must be selected explicitly.
 
 ```yaml
 Type: ImageProtocol
@@ -237,7 +227,7 @@ Accept wildcard characters: False
 
 ### -Timeout
 
-Timeout for webrequest
+Maximum time allowed to download an image. The default is 15 seconds. Stopping the pipeline cancels a pending download.
 
 ```yaml
 Type: TimeSpan

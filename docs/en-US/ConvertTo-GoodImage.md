@@ -63,26 +63,17 @@ ConvertTo-GoodImage -Command <String[]> [-Payload <Byte[]>] [-Force] [<CommonPar
 
 ## DESCRIPTION
 
-A preview encoder for the Good Image Protocol (DCS ! g), a cell-bound image protocol: images occupy
-cells like text and are fitted, aligned and layered by policy. The specification is alpha and may
-change. ConvertTo-Sixel -Protocol GoodImageProtocol gives the same default output; this cmdlet exposes
-the rest of the protocol.
+Converts images for display with the Good Image Protocol (preview). This protocol
+requires a compatible terminal and is never selected automatically by ConvertTo-Sixel.
+In Contour, enable images.good_image_protocol in the terminal configuration.
+Use Force to skip compatibility checks.
 
-With Width and Height omitted or zero, the source is sent at its native pixel size (z=0). A smaller fitted oneshot preview is downscaled before encoding to bound transfer size. Named images, uploads, crops, other resize policies and -Passthrough retain the source raster.
-Explicit dimensions can enlarge or shrink it using fit-to-cell render headers (o=s,f=4,c,r,z=1,a=1). Explicit advanced Resize modes still apply. Single-frame PNG bytes are preserved when no local resize is needed. Output contains only protocol content, without row reservation,
-cursor save/restore, or added newlines. Name uploads and renders by name instead,
-which also allows a crop. Render, Release, QueryLimits and Command produce the other operations.
+Omit Width and Height to keep the image's original size. Specify either dimension
+to resize while preserving aspect ratio; use Resize to choose a different sizing behavior.
+Use Name to upload an image for reuse, Render to display it again, and Release to remove it.
 
-Default PowerShell 7 display uses an image format view to place ordinary display output when an interactive
-viewport is known and the image fits. The returned string stays unwrapped for assignment, string casts,
-pipeline consumers and Set-Content. Out-String and Out-File invoke formatting. Explicit UpdateCursor,
-AutoScroll, NoCursorMove and Header options bypass automatic display placement.
-Windows PowerShell 5.1 retains native string formatting to avoid splitting image escape sequences.
-
-The terminal must list code 90 in its DA1 reply; the first eligible execution probes for it, and Force
-skips the check. Contour supports the protocol with images: good_image_protocol: true in its
-configuration. Windows PowerShell 5.1 uses System.Drawing and PowerShell 7 uses ImageSharp; both send
-the same sequences.
+Returns a string that can be displayed, saved with Set-Content, or passed to another command.
+Out-String and Out-File format the output for display.
 
 ## EXAMPLES
 
@@ -172,7 +163,7 @@ Accept wildcard characters: False
 
 ### -Timeout
 
-Download timeout covering response headers and the full body. Default: 15 seconds. Stopping the pipeline cancels a pending download.
+Maximum time allowed to download an image. The default is 15 seconds. Stopping the pipeline cancels a pending download.
 
 ```yaml
 Type: TimeSpan
@@ -220,7 +211,7 @@ Accept wildcard characters: False
 
 ### -Render
 
-Renders an image uploaded earlier under Name (o=r) at the cursor. Width and Height set protocol cell bounds; no rows are reserved around the sequence.
+Displays an image previously uploaded with Name at the cursor position. Use Width and Height to choose its display size.
 
 ```yaml
 Type: SwitchParameter
@@ -252,7 +243,7 @@ Accept wildcard characters: False
 
 ### -QueryLimits
 
-Returns the limits query (o=q). The terminal answers DCS ! g s=8,m=<images>,b=<bytes>,w=<width>,h=<height> ST, which the caller must read; GoodImageSession.QueryLimits() does both. Needs no DA1 announcement.
+Produces a command that asks the terminal for its image limits. This cmdlet does not read the terminal reply.
 
 ```yaml
 Type: SwitchParameter
@@ -412,7 +403,7 @@ Accept wildcard characters: False
 
 ### -Resize
 
-How the terminal scales the source into its cells (z): NoResize, ResizeToFit (default), ResizeToFill or StretchToFill. Source pixels are retained; the terminal applies resizing, alignment and background padding.
+Controls how the image fits the requested display area: NoResize, ResizeToFit (default), ResizeToFill, or StretchToFill.
 
 ```yaml
 Type: GoodImageResize
@@ -460,7 +451,7 @@ Accept wildcard characters: False
 
 ### -Passthrough
 
-Preserves the original raster even for a smaller fitted preview, leaving scaling to the terminal. A single-frame PNG is sent byte for byte; other formats are re-encoded without resizing. Named images and upload operations already retain the source raster.
+Keeps the original image resolution when displaying a smaller preview. Named images and upload operations already keep their original resolution.
 
 ```yaml
 Type: SwitchParameter
@@ -508,7 +499,7 @@ Accept wildcard characters: False
 
 ### -NoCursorMove
 
-Suppresses the UpdateCursor request. Output is always unwrapped; this switch does not add cursor or placement sequences. Explicit Header entries can override protocol headers.
+Requests that displaying the image leave the cursor in place.
 
 ```yaml
 Type: SwitchParameter
@@ -524,7 +515,7 @@ Accept wildcard characters: False
 
 ### -RequestStatus
 
-Asks for a status reply (s) to each operation: DCS ! g s=0 ST on success, 1 for an unknown name, 2 for invalid data, 3 over a limit. The reply arrives as terminal input and the caller must read it; GoodImageSession handles this.
+Requests a success or error reply for each operation. Replies arrive as terminal input and are not returned by this cmdlet.
 
 ```yaml
 Type: SwitchParameter
@@ -556,7 +547,7 @@ Accept wildcard characters: False
 
 ### -Force
 
-Skips the DA1 code 90 check and automatic terminal probing, and uses cached or fallback cell sizes.
+Skips terminal compatibility checks. Use this when you know the terminal supports the requested protocol or operation.
 
 ```yaml
 Type: SwitchParameter
@@ -593,10 +584,7 @@ Good Image Protocol escape sequences. Image output also has Width, Height (cells
 
 ## NOTES
 
-Preview of an alpha specification; the wire format may change. Auto protocol selection never picks it.
-Use [Sixel.Protocols.GoodImageSession] when an application owns terminal input and wants status
-replies: it uploads, renders, queries limits and releases its names on dispose.
-[Sixel.Terminal.Compatibility]::TerminalSupportsGoodImageProtocol() reports the DA1 code 90 result.
+This command supports a preview protocol that may change. It is never selected automatically.
 
 ## RELATED LINKS
 
