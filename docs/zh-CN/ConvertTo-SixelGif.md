@@ -166,6 +166,8 @@ Accept wildcard characters: False
 
 以字符单元为单位的图像宽度，高度将按比例缩放以保持宽高比。
 
+省略 Width 或设为零时，保持 GIF 的来源像素尺寸。显式指定正值可以按比例放大或缩小所有帧。
+
 ```yaml
 Type: int
 Parameter Sets: (All)

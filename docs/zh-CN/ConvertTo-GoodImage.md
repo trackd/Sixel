@@ -67,7 +67,8 @@ Good Image Protocol（DCS ! g）的预览编码器。这是一种以单元格为
 占用单元格，并按策略进行适配、对齐和分层。该规范仍处于 alpha 阶段，可能会变化。
 ConvertTo-Sixel -Protocol GoodImageProtocol 生成相同的默认输出；此 cmdlet 提供协议的其余部分。
 
-默认按来源分辨率发送，由终端通过渲染头适配 Width 和 Height（o=s,f=4,c,r,z=1,a=1），单帧 PNG 字节保持不变。
+Width 和 Height 都省略或为零时，终端保持来源像素尺寸（z=0）。较小的单次适配预览会先在本地按比例缩小，以限制传输大小；命名图像、上传、裁剪、其他缩放策略和 -Passthrough 仍保留来源像素。
+显式指定尺寸时，通过渲染头适配 Width 和 Height（o=s,f=4,c,r,z=1,a=1），可放大或缩小。显式高级 Resize 模式仍然生效，无需本地缩放时单帧 PNG 字节保持不变。
 输出仅包含协议内容，不预留行、不保存或恢复光标，也不添加换行。
 指定 Name 时改为按名称上传并渲染，这样还可以裁剪。
 Render、Release、QueryLimits 和 Command 生成其他操作。
@@ -457,7 +458,7 @@ Accept wildcard characters: False
 
 ### -Passthrough
 
-为兼容性保留。现在默认按来源尺寸发送：单帧 PNG 逐字节原样发送，其他格式重新编码但不缩放。由终端完成缩放和背景填充；指定此开关不会改变默认行为。
+即使请求较小的适配预览，也保留来源像素并由终端缩放。单帧 PNG 逐字节原样发送，其他格式重新编码但不缩放。命名图像和上传操作本来就保留来源像素。
 
 ```yaml
 Type: SwitchParameter

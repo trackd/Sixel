@@ -44,69 +44,75 @@ public static class Blocks {
             for (int y = 0; y < rows.Height; y += 2) {
                 ReadOnlySpan<Rgba32> top = rows.GetRowSpan(y);
                 ReadOnlySpan<Rgba32> bottom = y + 1 < rows.Height ? rows.GetRowSpan(y + 1) : default;
+                // Merge the previous reset into the next color's SGR. Blanks and
+                // line endings still receive an explicit reset to prevent bleed.
+                bool needsReset = false;
                 for (int x = 0; x < top.Length; x++) {
                     ref readonly Rgba32 topPixel = ref top[x];
                     ref readonly Rgba32 bottomPixel = ref (bottom.IsEmpty ? ref s_transparent : ref bottom[x]);
 
-                    _buffer.ProcessPixelPairs(topPixel, bottomPixel);
+                    needsReset = _buffer.ProcessPixelPairs(topPixel, bottomPixel, needsReset);
+                }
+                if (needsReset) {
+                    _buffer.Append(Constants.Reset);
                 }
                 _ = _buffer.AppendLine();
             }
         });
         return _buffer.ToString();
     }
-    private static void ProcessPixelPairs(this StringBuilder _buffer, Rgba32 top, Rgba32 bottom) {
+    private static bool ProcessPixelPairs(this StringBuilder _buffer, Rgba32 top, Rgba32 bottom, bool resetBefore) {
         bool topTransparent = IsTransparent(top);
         bool bottomTransparent = IsTransparent(bottom);
 
         if (topTransparent && bottomTransparent) {
+            if (resetBefore) {
+                _buffer.Append(Constants.Reset);
+            }
             _buffer.AppendSpace();
+            return false;
         }
         else if (topTransparent) {
-            _buffer.AppendTopTransparent(bottom.R, bottom.G, bottom.B);
+            _buffer.AppendTopTransparent(bottom.R, bottom.G, bottom.B, resetBefore);
         }
         else if (bottomTransparent) {
-            _buffer.AppendBottomTransparent(top.R, top.G, top.B);
+            _buffer.AppendBottomTransparent(top.R, top.G, top.B, resetBefore);
         }
         else {
-            _buffer.AppendBlock(top.R, top.G, top.B, bottom.R, bottom.G, bottom.B);
+            _buffer.AppendBlock(top.R, top.G, top.B, bottom.R, bottom.G, bottom.B, resetBefore);
         }
+        return true;
     }
     private static void AppendSpace(this StringBuilder Builder) => Builder.Append(' ');
 
-    private static void AppendTopTransparent(this StringBuilder Builder, byte r, byte g, byte b) {
-        // "`e[38;2;{r};{g};{b}m▄`e[0m"
+    private static void AppendTopTransparent(this StringBuilder Builder, byte r, byte g, byte b, bool resetBefore) {
+        // The caller handles resets between cells and at the row boundary.
         _ = Builder.
-        Append(Constants.ESC).
-        Append(Constants.VTFG).
+        Append(resetBefore ? "\x1b[0;38;2;" : "\x1b[38;2;").
         Append(r).
         Append(';').
         Append(g).
         Append(';').
         Append(b).
         Append('m').
-        Append(Constants.LowerHalfBlock).
-        Append(Constants.Reset);
+        Append(Constants.LowerHalfBlock);
     }
-    private static void AppendBottomTransparent(this StringBuilder Builder, byte r, byte g, byte b) {
-        // "`e[38;2;{r};{g};{b}m▀`e[0m"
+    private static void AppendBottomTransparent(this StringBuilder Builder, byte r, byte g, byte b, bool resetBefore) {
+        // The caller handles resets between cells and at the row boundary.
         _ = Builder.
-        Append(Constants.ESC).
-        Append(Constants.VTFG).
+        Append(resetBefore ? "\x1b[0;38;2;" : "\x1b[38;2;").
         Append(r).
         Append(';').
         Append(g).
         Append(';').
         Append(b).
         Append('m').
-        Append(Constants.UpperHalfBlock).
-        Append(Constants.Reset);
+        Append(Constants.UpperHalfBlock);
     }
-    private static void AppendBlock(this StringBuilder Builder, byte fr, byte fg, byte fb, byte br, byte bg, byte bb) {
-        // "`e[38;2;{tr};{tg};{tb};48;2;{br};{bg};{bb}m▀`e[0m"
+    private static void AppendBlock(this StringBuilder Builder, byte fr, byte fg, byte fb, byte br, byte bg, byte bb, bool resetBefore) {
+        // The caller handles resets between cells and at the row boundary.
         _ = Builder.
-        Append(Constants.ESC).
-        Append(Constants.VTFG).
+        Append(resetBefore ? "\x1b[0;38;2;" : "\x1b[38;2;").
         Append(fr).
         Append(';').
         Append(fg).
@@ -123,8 +129,7 @@ public static class Blocks {
         Append(';').
         Append(bb).
         Append('m').
-        Append(Constants.UpperHalfBlock).
-        Append(Constants.Reset);
+        Append(Constants.UpperHalfBlock);
     }
 
     // private static bool IsTransparent(Rgba32 pixel) => pixel.A == 0;

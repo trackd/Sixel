@@ -16,24 +16,25 @@ public static class KittyGraphics {
     /// </summary>
     /// <returns>The Kitty Graphics Protocol formatted string.</returns>
     public static string ImageToKitty(Stream imageStream) {
-        ArraySegment<byte> original = ImageInputBuffer.Read(imageStream);
-        using MemoryStream source = new(original.Array!, original.Offset, original.Count, writable: false);
-        using ImageBackend image = ImageBackend.Load(source);
-        if (ImageInputBuffer.IsPng(original) && image.FrameCount == 1) {
-            return Encode(original, default);
-        }
+        using ImageBackend image = ImageBackend.LoadPreview(imageStream, 0, 0, Compatibility.GetCellSize(), out _);
         return Encode(image, default);
     }
     public static string ImageToKitty(Image<Rgba32> image, ImageSize imageSize) {
         CellSize cell = Compatibility.GetCellSize();
         ImageLayout layout = ImageLayout.CalculateKitty(image.Width, image.Height,
             imageSize.Width, imageSize.Height, cell);
+        if (layout.ShouldDownscale(image.Width, image.Height)) {
+            // This public overload borrows the caller's image.
+            using Image<Rgba32> preview = image.Clone();
+            Resizer.ResizeToPixels(preview, layout.Pixels, 0);
+            return Encode(preview, layout.ScaleCells);
+        }
         return Encode(image, layout.ScaleCells);
     }
 
     internal static string Encode(Image<Rgba32> image, ImageSize imageSize) {
         using MemoryStream ms = new();
-        image.SaveAsPng(ms);
+        PngEncoding.Save(image, ms);
         return ConvertToKittyGraphics(ms.GetBuffer(), 0, checked((int)ms.Length), imageSize);
     }
     private static string ConvertToKittyGraphics(byte[] image, int offset, int length, ImageSize imageSize) {

@@ -37,6 +37,129 @@ public sealed partial class SizingAuditTests : IDisposable {
     }
 
     [Theory]
+    [InlineData(1, 1, 10, 20, 1, 1)]
+    [InlineData(13, 11, 10, 20, 2, 1)]
+    [InlineData(31, 21, 10, 20, 4, 2)]
+    [InlineData(467, 474, 10, 20, 47, 24)]
+    [InlineData(1201, 797, 11, 23, 110, 35)]
+    public void UnrequestedDimensionsPreserveNativeRasterAndOnlyRoundOccupancy(int width, int height,
+        int cellWidth, int cellHeight, int columns, int rows) {
+        ImageLayout layout = ImageLayout.Calculate(width, height, 0, 0,
+            new CellSize { PixelWidth = cellWidth, PixelHeight = cellHeight }, sixel: true);
+        Assert.Equal(new Size(width, height), layout.Pixels);
+        Assert.Equal(columns, layout.Cells.Width);
+        Assert.Equal(rows, layout.Cells.Height);
+        Assert.Equal(0, layout.ScaleCells.Width);
+        Assert.Equal(0, layout.ScaleCells.Height);
+    }
+
+    [Theory]
+    [InlineData(17, 20, 1)]
+    [InlineData(18, 20, 1)]
+    [InlineData(19, 20, 2)]
+    [InlineData(20, 20, 2)]
+    [InlineData(21, 20, 2)]
+    [InlineData(18, 23, 1)]
+    [InlineData(19, 23, 2)]
+    [InlineData(6, 6, 1)]
+    [InlineData(7, 6, 2)]
+    public void SixelOccupancyRoundsToBandsBeforeCellsWithoutChangingPixels(int height, int cellHeight, int rows) {
+        ImageLayout layout = ImageLayout.Calculate(1, height, 0, 0,
+            new CellSize { PixelWidth = 1, PixelHeight = cellHeight }, sixel: true);
+        Assert.Equal(height, layout.Pixels.Height);
+        Assert.Equal(rows, layout.Cells.Height);
+    }
+
+    [Fact]
+    public void ResizerWithoutDimensionsPreservesPixelsAndImageInstance() {
+        cellField.SetValue(null, new CellSize { PixelWidth = 10, PixelHeight = 20 });
+        using Image<Rgba32> image = new(13, 7);
+        image[0, 0] = new Rgba32(100, 50, 25, 128);
+        image[12, 6] = new Rgba32(200, 150, 100, 255);
+        byte[] before = new byte[13 * 7 * 4];
+        image.CopyPixelDataTo(before);
+        (ImageSize Size, Image<Rgba32> ConsoleImage) result = Resizer.OldResizeToCharacterCells(image, 256, null, null);
+        Assert.Same(image, result.ConsoleImage);
+        Assert.Equal(new Size(13, 7), image.Size);
+        byte[] after = new byte[before.Length];
+        image.CopyPixelDataTo(after);
+        Assert.Equal(before, after);
+        Assert.Equal(2, result.Size.Width);
+        Assert.Equal(1, result.Size.Height);
+    }
+
+    [Theory]
+    [InlineData(0, 0, 13, 7, 2, 1)]
+    [InlineData(7, 0, 63, 33, 7, 2)]
+    [InlineData(0, 3, 122, 66, 14, 3)]
+    [InlineData(7, 3, 63, 33, 7, 2)]
+    [InlineData(1, 0, 9, 4, 1, 1)]
+    public void SixelConversionOnlyResizesWhenDimensionsAreRequested(int columns, int rows,
+        int expectedWidth, int expectedHeight, int expectedColumns, int expectedRows) {
+        cellField.SetValue(null, new CellSize { PixelWidth = 9, PixelHeight = 23 });
+        using Image<Rgba32> image = new(13, 7, new Rgba32(255, 0, 0));
+        using MemoryStream input = new();
+        image.SaveAsPng(input);
+        input.Position = 0;
+        (ImageSize Size, string Data) result = ConvertTo.ConsoleImage(ImageProtocol.Sixel, input, 16, columns, rows, true);
+        Match raster = RasterPattern().Match(result.Data);
+        Assert.True(raster.Success);
+        Assert.Equal(expectedWidth, int.Parse(raster.Groups["w"].Value, System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(expectedHeight, int.Parse(raster.Groups["h"].Value, System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(expectedColumns, result.Size.Width);
+        Assert.Equal(expectedRows, result.Size.Height);
+    }
+
+    [Fact]
+    public void DefaultGifDimensionsPreserveEveryFrameRaster() {
+        cellField.SetValue(null, new CellSize { PixelWidth = 10, PixelHeight = 20 });
+        using Image<Rgba32> image = new(13, 7, new Rgba32(255, 0, 0));
+        image.Frames.AddFrame(image.Frames.RootFrame);
+        using MemoryStream input = new();
+        image.SaveAsGif(input);
+        input.Position = 0;
+        SixelGif result = Sixel.Protocols.GifToSixel.ConvertGif(input, 16, 0, 1);
+        Assert.Equal(2, result.Sixel.Count);
+        Assert.Equal(2, result.Width);
+        Assert.Equal(1, result.Height);
+        Assert.All(result.Sixel, frame => {
+            Match raster = RasterPattern().Match(frame);
+            Assert.True(raster.Success);
+            Assert.Equal("13", raster.Groups["w"].Value);
+            Assert.Equal("7", raster.Groups["h"].Value);
+        });
+    }
+
+    [Fact]
+    public void LayoutProductsAndSixelRoundingDoNotOverflowBeforeDivision() {
+        ImageLayout layout = ImageLayout.Calculate(int.MaxValue, int.MaxValue, 1, 1,
+            new CellSize { PixelWidth = int.MaxValue, PixelHeight = int.MaxValue }, sixel: true);
+        Assert.Equal(new Size(2147483646, 2147483646), layout.Pixels);
+        Assert.Equal(1, layout.Cells.Width);
+        Assert.Equal(1, layout.Cells.Height);
+        ImageSize measured = ImageLayout.Measure(int.MaxValue, int.MaxValue,
+            new CellSize { PixelWidth = 10, PixelHeight = 20 }, sixel: true);
+        Assert.Equal(214748365, measured.Width);
+        Assert.Equal(107374183, measured.Height);
+    }
+
+    [Theory]
+    [InlineData(int.MaxValue, 0)]
+    [InlineData(0, int.MaxValue)]
+    public void UnrepresentableRequestedRasterBudgetsAreRejected(int columns, int rows) =>
+        Assert.Throws<OverflowException>(() => ImageLayout.Calculate(13, 7, columns, rows,
+            new CellSize { PixelWidth = 10, PixelHeight = 20 }, sixel: true));
+
+    [Fact]
+    public void HeightBudgetMustAccommodateACompleteSixelBand() {
+        CellSize cell = new() { PixelWidth = 10, PixelHeight = 5 };
+        Assert.Throws<ArgumentOutOfRangeException>(() => ImageLayout.Calculate(13, 7, 0, 1, cell, sixel: true));
+        ImageLayout layout = ImageLayout.Calculate(13, 7, 0, 2, cell, sixel: true);
+        Assert.Equal(new Size(11, 6), layout.Pixels);
+        Assert.Equal(2, layout.Cells.Height);
+    }
+
+    [Theory]
     [InlineData(0, 0, 11, 23, 2, 1)]
     [InlineData(7, 0, 9, 23, 7, 3)]
     [InlineData(0, 3, 11, 23, 8, 3)]

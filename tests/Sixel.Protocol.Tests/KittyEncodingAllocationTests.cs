@@ -77,7 +77,8 @@ public sealed class KittyEncodingAllocationTests {
             expected.Append(offset + count < base64.Length ? "m=1;" : "m=0;");
             expected.Append(base64, offset, count).Append("\u001b\\");
         }
-        Assert.Equal(expected.ToString(), KittyGraphics.Encode(image, new ImageSize(12, 4)));
+        ArraySegment<byte> payload = new(png.GetBuffer(), 0, checked((int)png.Length));
+        Assert.Equal(expected.ToString(), KittyGraphics.Encode(payload, new ImageSize(12, 4)));
     }
 
     private sealed class FailingWriter : TextWriter {

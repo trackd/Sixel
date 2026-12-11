@@ -162,6 +162,8 @@ Accept wildcard characters: False
 
 Width of the image in character cells, the height will be scaled to maintain aspect ratio.  
 
+An explicit positive dimension can enlarge or shrink the image. If Width and Height are both omitted or zero, the source keeps its native pixel size; occupied cells are rounded up without resizing the raster.
+
 if both Width and Height are given then it will clamp to the smaller.  
 
 ```yaml
@@ -179,6 +181,7 @@ Accept wildcard characters: False
 ### -Height
 
 Height of the image in character cells, the width will be scaled to maintain aspect ratio.  
+An explicit positive dimension can enlarge or shrink the image. If Width and Height are both omitted or zero, the source keeps its native pixel size.
 if both Width and Height are given then it will clamp to the smaller.  
 
 ```yaml
@@ -218,7 +221,7 @@ GoodImageProtocol (preview)
 It will attempt to autoselect the supported image protocol for your terminal.  
 GoodImageProtocol is a preview of an alpha specification and is never autoselected. It needs
 the terminal to list code 90 in its DA1 reply, or -Force. The image is sent as one PNG
-(o=s,f=4) with its cell size, fit-to-cell resizing and top-left alignment.  
+(o=s,f=4) with its cell size and top-left alignment. Native size is preserved by default; explicit dimensions enable fit-to-cell resizing.
 
 ```yaml
 Type: ImageProtocol

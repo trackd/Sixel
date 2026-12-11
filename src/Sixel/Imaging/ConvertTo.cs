@@ -54,16 +54,20 @@ public static class ConvertTo {
             protocol = ImageProtocolHelper.GetBestSupported(supported, Compatibility.GetRuntimeCapabilities().Kitty == true);
         }
         ArraySegment<byte> original = default;
-        if (protocol is ImageProtocol.KittyGraphicsProtocol or ImageProtocol.InlineImageProtocol or ImageProtocol.GoodImageProtocol) {
-            original = ImageInputBuffer.Read(imageStream);
+        CellSize cell = Compatibility.GetCellSize();
+        bool boundedPreview = protocol == ImageProtocol.GoodImageProtocol &&
+            ImageBackend.CanDownscalePreview(imageStream, width, height, cell);
+        if (protocol is ImageProtocol.InlineImageProtocol or ImageProtocol.GoodImageProtocol) {
+            if (!boundedPreview) {
+                original = ImageInputBuffer.Read(imageStream);
+            }
         }
         using MemoryStream? encodedSource = original.Array is null ? null : new MemoryStream(original.Array, original.Offset, original.Count, writable: false);
-        // Decode once for validation and dimensions; preserve encoded bytes for native sizing.
-        using ImageBackend image = ImageBackend.Load(encodedSource ?? imageStream);
-
-        CellSize cell = Compatibility.GetCellSize();
-        ImageLayout layout = ImageLayout.Calculate(image.Width, image.Height, width, height,
-            cell, sixel: protocol == ImageProtocol.Sixel);
+        ImageLayout layout = default;
+        using ImageBackend image = LoadImage(protocol, encodedSource ?? imageStream, width, height, cell, out layout);
+        if (protocol is not ImageProtocol.Sixel and not ImageProtocol.KittyGraphicsProtocol) {
+            layout = ImageLayout.Calculate(image.Width, image.Height, width, height, cell, sixel: false);
+        }
         ImageSize constrainedSize = layout.Cells;
 
         // Use the resolved protocol for all logic below
@@ -82,10 +86,9 @@ public static class ConvertTo {
                 if (!autoProtocol.Contains(ImageProtocol.KittyGraphicsProtocol) && !Compatibility.TerminalSupportsKitty() && !Force) {
                     throw new InvalidOperationException("Terminal does not support Kitty, override with -Force");
                 }
-                layout = ImageLayout.CalculateKitty(image.Width, image.Height, width, height, cell);
                 ImageSize kittySize = layout.Cells;
-                if (ImageInputBuffer.IsPng(original) && image.FrameCount == 1) {
-                    return (kittySize, KittyGraphics.Encode(original, layout.ScaleCells));
+                if (layout.ShouldDownscale(image.Width, image.Height)) {
+                    image.Resize(layout.Pixels.Width, layout.Pixels.Height, 0);
                 }
                 return (kittySize, KittyGraphics.Encode(image, layout.ScaleCells));
 
@@ -101,10 +104,12 @@ public static class ConvertTo {
                 if (!autoProtocol.Contains(ImageProtocol.InlineImageProtocol) && !Force) {
                     throw new InvalidOperationException("Terminal does not support Inline Image, override with -Force");
                 }
+                // Rounded occupied cells must not turn a native-size image into a resize.
+                ImageSize inlineSize = width == 0 && height == 0 ? default : layout.Cells;
                 if (ImageInputBuffer.IsInlineFormat(original) && (!ImageInputBuffer.IsPng(original) || image.FrameCount == 1)) {
-                    return (layout.Cells, InlineImage.ImageToInline(original, layout.Cells.Width, layout.Cells.Height));
+                    return (layout.Cells, InlineImage.ImageToInline(original, inlineSize.Width, inlineSize.Height));
                 }
-                return (layout.Cells, image.InlineText(layout.Cells));
+                return (layout.Cells, image.InlineText(inlineSize));
 
             case ImageProtocol.Blocks:
                 return image.Text(constrainedSize, braille: false);
@@ -118,5 +123,17 @@ public static class ConvertTo {
             default:
                 throw new InvalidOperationException($"Unsupported image protocol: {protocol}");
         }
+    }
+
+    private static ImageBackend LoadImage(ImageProtocol protocol, Stream source, int width, int height,
+        CellSize cell, out ImageLayout layout) {
+        if (protocol == ImageProtocol.Sixel) {
+            return ImageBackend.LoadSixel(source, width, height, cell, out layout);
+        }
+        if (protocol is ImageProtocol.KittyGraphicsProtocol or ImageProtocol.GoodImageProtocol) {
+            return ImageBackend.LoadPreview(source, width, height, cell, out layout, kitty: protocol == ImageProtocol.KittyGraphicsProtocol);
+        }
+        layout = default;
+        return ImageBackend.Load(source);
     }
 }

@@ -30,13 +30,20 @@ internal sealed class KittyImageOptions {
 
 internal static class KittyImage {
     internal static (string Text, ImageSize Cells, Size Pixels) Encode(Stream source, KittyImageOptions options) {
+        if (source.CanSeek) {
+            source.Position = 0;
+        }
         bool nativeSizing = options.Action == 'T';
+        bool preview = nativeSizing && !options.Animate && !options.Placeholder && options.Control.Length == 0;
         ArraySegment<byte> original = default;
-        if (nativeSizing && options.Format == 100 && !options.Animate) {
+        if (nativeSizing && options.Format == 100 && !options.Animate && options.Control.Length > 0) {
             original = ImageInputBuffer.Read(source);
         }
         using MemoryStream? encodedSource = original.Array is null ? null : new MemoryStream(original.Array, original.Offset, original.Count, writable: false);
-        using ImageBackend image = ImageBackend.Load(encodedSource ?? source);
+        ImageLayout layout = default;
+        using ImageBackend image = preview
+            ? ImageBackend.LoadPreview(encodedSource ?? source, options.Width, options.Height, options.Cell, out layout)
+            : ImageBackend.Load(encodedSource ?? source);
 
         if (options.Animate && (options.ImageId == 0 || options.ImageNumber != 0 || options.Action != 'T')) {
             throw new ArgumentException("Animation requires -ImageId and the TransmitAndDisplay action.", nameof(options));
@@ -47,11 +54,14 @@ internal static class KittyImage {
         if (options.Placeholder && (options.ImageId == 0 || options.ImageNumber != 0 || options.Action != 'T' || options.NoCursorMove)) {
             throw new ArgumentException("Placeholders require -ImageId, TransmitAndDisplay, and normal cursor movement.", nameof(options));
         }
-        ImageLayout layout = ImageLayout.Calculate(image.Width, image.Height, options.Width, options.Height, options.Cell, sixel: false);
-        if (nativeSizing && !options.Placeholder) {
-            layout = ImageLayout.CalculateKitty(image.Width, image.Height, options.Width, options.Height, options.Cell);
+        if (!preview) {
+            layout = ImageLayout.Calculate(image.Width, image.Height, options.Width, options.Height, options.Cell, sixel: false);
+            if (nativeSizing && !options.Placeholder) {
+                layout = ImageLayout.CalculateKitty(image.Width, image.Height, options.Width, options.Height, options.Cell);
+            }
         }
-        if (!nativeSizing) {
+        bool resized = !nativeSizing || options.Control.Length == 0 && layout.ShouldDownscale(image.Width, image.Height);
+        if (resized) {
             // Explicit uploads and frame commands retain their raster-size semantics.
             image.Resize(layout.Pixels.Width, layout.Pixels.Height, 0);
         }
@@ -86,7 +96,7 @@ internal static class KittyImage {
         using StringWriter result = new StringWriter(CultureInfo.InvariantCulture);
         int firstFrame = options.Animate ? image.FirstAnimationFrame : 0;
         ArraySegment<byte>? png = null;
-        if (original.Array is not null && ImageInputBuffer.IsPng(original) && image.FrameCount == 1) {
+        if (!resized && original.Array is not null && ImageInputBuffer.IsPng(original) && image.FrameCount == 1) {
             png = original;
         }
         WriteFrame(result, image, firstFrame, controls, options, png);

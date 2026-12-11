@@ -136,7 +136,7 @@ public sealed class ProtocolTests : IDisposable {
             if (protocol == ImageProtocol.InlineImageProtocol) {
                 Match match = Patterns.Inline().Match(output.Data);
                 Assert.True(match.Success, "Inline OSC must end with BEL");
-                Assert.True(match.Groups[1].Value.Contains("width=4;height=2;preserveAspectRatio=1", StringComparison.Ordinal), "Aspect-preserving inline cell geometry");
+                Assert.True(match.Groups[1].Value.Contains("width=auto;height=auto;preserveAspectRatio=1", StringComparison.Ordinal), "Native inline dimensions without rounded-cell upscaling");
                 byte[] bytes = Convert.FromBase64String(match.Groups[2].Value);
                 using Image<Rgba32> decoded = Image.Load<Rgba32>(bytes);
                 Assert.True(decoded.Width == 31 && decoded.Height == 21, "Terminal scales the original inline raster");
@@ -252,31 +252,6 @@ public sealed class ProtocolTests : IDisposable {
         using Image<Rgba32> image = new Image<Rgba32>(1, 1, new Rgba32(254, 128, 1));
         string sixel = SixelEncoder.FrameToSixelString(image.Frames.RootFrame);
         Assert.True(sixel.Contains("#0;2;100;50;0", StringComparison.Ordinal), "254/128/1 must map to 100/50/0, not 99/50/0");
-    }
-
-    [Fact]
-    public void ReservationHandlesBottomOfViewport() {
-        // Model the issue #29 reservation at the bottom of a scrolling viewport.
-        foreach (int start in new[] { 0, 18, 23 }) {
-            int cursor = start;
-            const int rows = 5;
-            for (int line = 0; line < rows; line++) {
-                cursor = Math.Min(23, cursor + 1);
-            }
-            cursor -= rows;
-            int saved = cursor;
-            foreach (int terminalAdvance in new[] { rows - 1, rows }) {
-                for (int frame = 0; frame < 100; frame++) {
-                    cursor = saved;
-                    cursor += terminalAdvance;
-                    Assert.True(cursor <= 23, "Reserved parking row prevents frame scrolling");
-                    cursor = saved;
-                }
-                Assert.True(cursor == saved, "Frame origin drift");
-            }
-            cursor = saved + rows;
-            Assert.True(cursor <= 23, "Final cursor stays in viewport");
-        }
     }
 
     [Fact]

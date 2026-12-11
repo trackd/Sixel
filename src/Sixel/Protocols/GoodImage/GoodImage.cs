@@ -26,6 +26,7 @@ internal sealed class GoodImageOptions {
     internal GoodImageFormat Format { get; set; } = GoodImageFormat.Png;
     internal GoodImageRender Render { get; set; } = new();
     internal bool RequestStatus { get; set; }
+    internal bool Passthrough { get; set; }
     /// <summary>Raw headers appended to the last operation; later headers override earlier ones.</summary>
     internal string[] Headers { get; set; } = [];
 }
@@ -36,6 +37,13 @@ internal static class GoodImage {
         Encode(source, options, out _);
 
     internal static (string Text, ImageSize Cells, Size Pixels) Encode(Stream source, GoodImageOptions options, out int scrollOffset) {
+        if (options.Name is null && options.Action == GoodImageAction.Display && !options.Passthrough && options.Headers.Length == 0 &&
+            options.Render.Resize == GoodImageResize.ResizeToFit && options.Render.Crop is null &&
+            ImageBackend.CanDownscalePreview(source, options.Width, options.Height, options.Cell)) {
+            using ImageBackend preview = ImageBackend.LoadPreview(source, options.Width, options.Height, options.Cell, out ImageLayout layout, kitty: false);
+            preview.Resize(layout.Pixels.Width, layout.Pixels.Height, 0);
+            return EncodeRange(preview, null, options, out scrollOffset);
+        }
         ArraySegment<byte> original = ReadBuffer(source);
         using MemoryStream encoded = new(original.Array!, original.Offset, original.Count, writable: false);
         using ImageBackend image = ImageBackend.Load(encoded);
@@ -82,7 +90,19 @@ internal static class GoodImage {
         if (requested.Resize != GoodImageResize.ResizeToFit) {
             cells = new ImageSize(options.Width > 0 ? options.Width : cells.Width, options.Height > 0 ? options.Height : cells.Height);
         }
+        // Named images retain their source pixels for subsequent renders/crops.
+        // Only a fitted oneshot preview has a known, disposable display raster.
+        if (!named && display && !options.Passthrough && options.Headers.Length == 0 && requested.Crop is null &&
+            requested.Resize == GoodImageResize.ResizeToFit && layout.ShouldDownscale(image.Width, image.Height)) {
+            image.Resize(layout.Pixels.Width, layout.Pixels.Height, 0);
+            original = null;
+        }
         Size pixels = new(image.Width, image.Height);
+        GoodImageResize resize = requested.Resize;
+        if (options.Width == 0 && options.Height == 0 && resize == GoodImageResize.ResizeToFit) {
+            // Occupied cells include partial cells; fitting to them would enlarge the source.
+            resize = GoodImageResize.NoResize;
+        }
 
         ArraySegment<byte> body;
         if (options.Format == GoodImageFormat.Png && original is { } originalBuffer &&
@@ -104,7 +124,7 @@ internal static class GoodImage {
             Columns = cells.Width,
             Rows = cells.Height,
             Alignment = requested.Alignment,
-            Resize = requested.Resize,
+            Resize = resize,
             Layer = requested.Layer,
             Crop = requested.Crop,
             UpdateCursor = requested.UpdateCursor,

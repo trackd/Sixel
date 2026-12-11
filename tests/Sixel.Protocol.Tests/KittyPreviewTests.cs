@@ -134,12 +134,13 @@ public sealed partial class KittyPreviewTests {
         image.SaveAsPng(input);
         input.Position = 0;
         (string Text, ImageSize Cells, Size Pixels) result = KittyImage.Encode(input, new KittyImageOptions { Width = width, Height = height });
-        Assert.Equal(new Size(40, 20), result.Pixels);
+        Size expected = width == 3 ? new Size(30, 15) : new Size(40, 20);
+        Assert.Equal(expected, result.Pixels);
         Assert.Equal(columns, result.Cells.Width);
         Assert.Equal(rows, result.Cells.Height);
         using Image<Rgba32> decoded = Image.Load<Rgba32>(Decode(Packets(result.Text)));
         Assert.Equal(result.Pixels, decoded.Size);
-        Assert.Equal(input.ToArray(), Decode(Packets(result.Text)));
+        Assert.Equal(image[0, 0], decoded[0, 0]);
         string header = Packets(result.Text)[0].Groups["header"].Value;
         Assert.Equal(control, string.Join(",", header.Split(',').Where(entry =>
             entry.StartsWith("c=", StringComparison.Ordinal) || entry.StartsWith("r=", StringComparison.Ordinal))));

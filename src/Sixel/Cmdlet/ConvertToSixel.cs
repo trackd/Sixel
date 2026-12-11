@@ -60,14 +60,14 @@ public sealed class ConvertSixelCmdlet : ImageInputCmdletBase {
     public int MaxColors { get; set; } = 256;
 
     [Parameter(
-        HelpMessage = "Width of the image in character cells, the height will be scaled to maintain aspect ratio."
+        HelpMessage = "Requested width in character cells; may enlarge the image. Omit both dimensions or set both to zero to preserve native size."
     )]
     [ValidateTerminalWidth()]
     [ValidateRange(0, int.MaxValue)]
     public int Width { get; set; }
 
     [Parameter(
-        HelpMessage = "Height of the image in character cells, the width will be scaled to maintain aspect ratio."
+        HelpMessage = "Requested height in character cells; may enlarge the image. Omit both dimensions or set both to zero to preserve native size."
     )]
     [ValidateTerminalHeight()]
     [ValidateRange(0, int.MaxValue)]

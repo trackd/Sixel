@@ -162,6 +162,8 @@ Accept wildcard characters: False
 
 以字符单元为单位的图像宽度，高度将按比例缩放以保持宽高比。
 
+显式指定正值可以放大或缩小图像。Width 和 Height 都省略或为零时，保持来源像素尺寸；占用单元格向上取整不会改变图像像素尺寸。
+
 如果同时指定了 Width 和 Height，则会限制到其中较小的值。
 
 ```yaml
@@ -179,6 +181,7 @@ Accept wildcard characters: False
 ### -Height
 
 以字符单元为单位的图像高度，宽度将按比例缩放以保持宽高比。
+显式指定正值可以放大或缩小图像。Width 和 Height 都省略或为零时，保持来源像素尺寸。
 如果同时指定了 Width 和 Height，则会限制到其中较小的值。
 
 ```yaml
@@ -217,7 +220,7 @@ GoodImageProtocol（预览）
 
 它会尝试为你的终端自动选择支持的图像协议。
 GoodImageProtocol 是 alpha 规范的预览，不会被自动选择。它需要终端在 DA1 回复中列出代码 90，
-或使用 -Force。图像以一个 PNG（o=s,f=4）发送，附带其单元格尺寸、适配单元格的缩放和左上对齐。
+或使用 -Force。图像以一个 PNG（o=s,f=4）发送，附带其单元格尺寸并左上对齐。默认保持来源像素尺寸，显式指定尺寸时才启用适配单元格的缩放。
 
 ```yaml
 Type: ImageProtocol

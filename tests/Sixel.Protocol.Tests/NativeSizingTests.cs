@@ -28,26 +28,31 @@ public sealed partial class NativeSizingTests : IDisposable {
         Assert.Equal(columns, generic.Size.Width);
         Assert.Equal(rows, generic.Size.Height);
         Assert.Equal(controls, CellControls(generic.Data));
-        Assert.Equal(png, Payload(ImageProtocol.KittyGraphicsProtocol, generic.Data));
+        using Image<Rgba32> genericRaster = Image.Load<Rgba32>(Payload(ImageProtocol.KittyGraphicsProtocol, generic.Data));
+        ImageLayout layout = ImageLayout.CalculateKitty(sourceWidth, sourceHeight, width, height,
+            new CellSize { PixelWidth = 10, PixelHeight = 20 });
+        Size expected = layout.ShouldDownscale(sourceWidth, sourceHeight) ? layout.Pixels : new Size(sourceWidth, sourceHeight);
+        Assert.Equal(expected, genericRaster.Size);
         using MemoryStream dedicatedInput = new(png, false);
         (string Text, ImageSize Cells, Size Pixels) dedicated = KittyImage.Encode(dedicatedInput,
             new KittyImageOptions { Width = width, Height = height });
         Assert.Equal(columns, dedicated.Cells.Width);
         Assert.Equal(rows, dedicated.Cells.Height);
         Assert.Equal(controls, CellControls(dedicated.Text));
-        Assert.Equal(new Size(sourceWidth, sourceHeight), dedicated.Pixels);
-        Assert.Equal(png, Payload(ImageProtocol.KittyGraphicsProtocol, dedicated.Text));
+        Assert.Equal(expected, dedicated.Pixels);
+        using Image<Rgba32> dedicatedRaster = Image.Load<Rgba32>(Payload(ImageProtocol.KittyGraphicsProtocol, dedicated.Text));
+        Assert.Equal(expected, dedicatedRaster.Size);
     }
 
     [Fact]
-    public void NativeKittySizingDoesNotMutateCallerImageOrReduceSourcePixels() {
+    public void KittyPreviewDownscalesWithoutMutatingCallerImage() {
         using Image<Rgba32> image = new(400, 200, new Rgba32(12, 34, 56, 78));
         string text = KittyGraphics.ImageToKitty(image, new ImageSize(4, 0));
         Assert.Equal(new Size(400, 200), image.Size);
         Assert.Equal("c=4", CellControls(text));
         using Image<Rgba32> decoded = Image.Load<Rgba32>(Payload(ImageProtocol.KittyGraphicsProtocol, text));
-        Assert.Equal(image.Size, decoded.Size);
-        Assert.Equal(image[399, 199], decoded[399, 199]);
+        Assert.Equal(new Size(40, 20), decoded.Size);
+        Assert.Equal(image[399, 199], decoded[39, 19]);
     }
 
     [Fact]
@@ -58,18 +63,23 @@ public sealed partial class NativeSizingTests : IDisposable {
         Assert.Equal("c=4,r=1", CellControls(result.Text));
         Assert.Equal(4, result.Cells.Width);
         Assert.Equal(1, result.Cells.Height);
-        Assert.Equal(new Size(59, 30), result.Pixels);
+        Assert.Equal(new Size(40, 20), result.Pixels);
     }
 
     [Theory]
     [InlineData(ImageProtocol.KittyGraphicsProtocol)]
     [InlineData(ImageProtocol.InlineImageProtocol)]
     [InlineData(ImageProtocol.GoodImageProtocol)]
-    public void LargeSourcesRetainOriginalPixelsAndEncodedBytes(ImageProtocol protocol) {
+    public void BoundedPreviewsDownscaleWithoutChangingInlinePassThrough(ImageProtocol protocol) {
         byte[] png = Source("png", 400, 200);
         using MemoryStream input = new(png, false);
         (ImageSize Size, string Data) result = ConvertTo.ConsoleImage(protocol, input, 256, 4, 0, true);
-        Assert.Equal(png, Payload(protocol, result.Data));
+        using Image<Rgba32> decoded = Image.Load<Rgba32>(Payload(protocol, result.Data));
+        Size expected = protocol == ImageProtocol.InlineImageProtocol ? new Size(400, 200) : new Size(40, 20);
+        Assert.Equal(expected, decoded.Size);
+        if (protocol == ImageProtocol.InlineImageProtocol) {
+            Assert.Equal(png, Payload(protocol, result.Data));
+        }
         Assert.Equal(4, result.Size.Width);
         Assert.Equal(1, result.Size.Height);
     }
@@ -117,21 +127,38 @@ public sealed partial class NativeSizingTests : IDisposable {
 
     [Theory]
     [MemberData(nameof(PlacementCases))]
-    public void NativeProtocolsPreserveOriginalPngAndDeclareDisplayCells(ImageProtocol protocol, int width, int height, int columns, int rows, string kittyControls) {
+    public void NativeProtocolsPreservePixelsAndDeclareDisplayCells(ImageProtocol protocol, int width, int height, int columns, int rows, string kittyControls) {
         byte[] png = Source("png");
         using MemoryStream source = new(png, false);
         (ImageSize Size, string Data) result = ConvertTo.ConsoleImage(protocol, source, 256, width, height, true);
-        Assert.Equal(png, Payload(protocol, result.Data));
+        if (width == 4 && height == 1 && protocol != ImageProtocol.InlineImageProtocol) {
+            using Image<Rgba32> decoded = Image.Load<Rgba32>(Payload(protocol, result.Data));
+            Size expected = protocol == ImageProtocol.KittyGraphicsProtocol ? new Size(30, 20) : new Size(29, 20);
+            Assert.Equal(expected, decoded.Size);
+        }
+        else if (protocol == ImageProtocol.KittyGraphicsProtocol) {
+            AssertOriginalPixels(png, Payload(protocol, result.Data));
+        }
+        else {
+            Assert.Equal(png, Payload(protocol, result.Data));
+        }
         Assert.Equal(columns, result.Size.Width);
         Assert.Equal(rows, result.Size.Height);
         if (protocol == ImageProtocol.InlineImageProtocol) {
-            Assert.Contains("width=" + columns + ";height=" + rows + ";preserveAspectRatio=1:", result.Data, StringComparison.Ordinal);
+            if (width == 0 && height == 0) {
+                Assert.Contains("width=auto;height=auto;preserveAspectRatio=1:", result.Data, StringComparison.Ordinal);
+            }
+            else {
+                Assert.Contains("width=" + columns + ";height=" + rows + ";preserveAspectRatio=1:", result.Data, StringComparison.Ordinal);
+            }
         }
         else if (protocol == ImageProtocol.KittyGraphicsProtocol) {
             Assert.Equal(kittyControls, CellControls(result.Data));
         }
         else {
             Assert.Contains(",c=" + columns + ",r=" + rows, result.Data, StringComparison.Ordinal);
+            string resize = width == 0 && height == 0 ? ",z=0," : ",z=1,";
+            Assert.Contains(resize, result.Data, StringComparison.Ordinal);
         }
         Assert.True(source.CanRead);
     }
@@ -151,7 +178,12 @@ public sealed partial class NativeSizingTests : IDisposable {
         using MemoryStream source = new(padded, 7, png.Length, false, exposed);
         source.Position = 5;
         (ImageSize Size, string Data) result = ConvertTo.ConsoleImage(protocol, source, 256, 120, 0, true);
-        Assert.Equal(png, Payload(protocol, result.Data));
+        if (protocol == ImageProtocol.KittyGraphicsProtocol) {
+            AssertOriginalPixels(png, Payload(protocol, result.Data));
+        }
+        else {
+            Assert.Equal(png, Payload(protocol, result.Data));
+        }
         Assert.Equal(120, result.Size.Width);
         Assert.True(source.CanRead);
         Assert.Equal(source.Length, source.Position);
@@ -161,11 +193,16 @@ public sealed partial class NativeSizingTests : IDisposable {
     [InlineData(ImageProtocol.KittyGraphicsProtocol)]
     [InlineData(ImageProtocol.InlineImageProtocol)]
     [InlineData(ImageProtocol.GoodImageProtocol)]
-    public void ForwardOnlyInputIsBufferedWithoutLosingOriginalBytes(ImageProtocol protocol) {
+    public void ForwardOnlyInputPreservesPixelsAndCallerStream(ImageProtocol protocol) {
         byte[] png = Source("png");
         using ForwardOnlyStream source = new(png);
         (ImageSize Size, string Data) result = ConvertTo.ConsoleImage(protocol, source, 256, 4, 0, true);
-        Assert.Equal(png, Payload(protocol, result.Data));
+        if (protocol == ImageProtocol.KittyGraphicsProtocol) {
+            AssertOriginalPixels(png, Payload(protocol, result.Data));
+        }
+        else {
+            Assert.Equal(png, Payload(protocol, result.Data));
+        }
         Assert.True(source.CanRead);
     }
 
@@ -221,13 +258,24 @@ public sealed partial class NativeSizingTests : IDisposable {
         Assert.Equal("c=120", CellControls(result.Text));
         byte[] bytes = Payload(ImageProtocol.KittyGraphicsProtocol, result.Text);
         if (format == 100) {
-            Assert.Equal(png, bytes);
+            AssertOriginalPixels(png, bytes);
         }
         else {
             Assert.Equal(31 * 21 * (format / 8), bytes.Length);
             Assert.Contains(",s=31,v=21", result.Text, StringComparison.Ordinal);
             Assert.Equal(new byte[] { 12, 34, 56 }, bytes.Take(3));
         }
+    }
+
+    private static void AssertOriginalPixels(byte[] original, byte[] encoded) {
+        using Image<Rgba32> expected = Image.Load<Rgba32>(original);
+        using Image<Rgba32> actual = Image.Load<Rgba32>(encoded);
+        Assert.Equal(expected.Size, actual.Size);
+        Rgba32[] expectedPixels = new Rgba32[expected.Width * expected.Height];
+        Rgba32[] actualPixels = new Rgba32[actual.Width * actual.Height];
+        expected.CopyPixelDataTo(expectedPixels);
+        actual.CopyPixelDataTo(actualPixels);
+        Assert.Equal(expectedPixels, actualPixels);
     }
 
     private static string CellControls(string text) {

@@ -32,6 +32,34 @@ internal sealed partial class ImageBackend : IDisposable {
             throw new InvalidDataException("The input is not a supported image.", exception);
         }
     }
+    internal static bool CanDownscalePreview(Stream source, int columns, int rows, CellSize cell) => false;
+    internal static ImageBackend LoadSixel(Stream source, int columns, int rows, CellSize cell, out ImageLayout layout) {
+        ImageBackend image = Load(source);
+        try {
+            layout = ImageLayout.Calculate(image.Width, image.Height, columns, rows, cell, sixel: true);
+            return image;
+        }
+        catch {
+            image.Dispose();
+            throw;
+        }
+    }
+    internal static ImageBackend LoadPreview(Stream source, int columns, int rows, CellSize cell, out ImageLayout layout, bool kitty = true) {
+        if (source.CanSeek) {
+            source.Position = 0;
+        }
+        ImageBackend image = Load(source);
+        try {
+            layout = kitty
+                ? ImageLayout.CalculateKitty(image.Width, image.Height, columns, rows, cell)
+                : ImageLayout.Calculate(image.Width, image.Height, columns, rows, cell, sixel: false);
+            return image;
+        }
+        catch {
+            image.Dispose();
+            throw;
+        }
+    }
     internal int Width => paddedWidth == 0 ? width : paddedWidth;
     internal int Height => paddedHeight == 0 ? height : paddedHeight;
     internal int FrameCount => DrawingRaster.FrameCount(image);

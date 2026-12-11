@@ -29,6 +29,8 @@ public static class Braille {
                 ReadOnlySpan<Rgba32> row1 = y + 1 < height ? rows.GetRowSpan(y + 1) : default;
                 ReadOnlySpan<Rgba32> row2 = y + 2 < height ? rows.GetRowSpan(y + 2) : default;
                 ReadOnlySpan<Rgba32> row3 = y + 3 < height ? rows.GetRowSpan(y + 3) : default;
+                // Adjacent colored cells can combine reset and foreground in one SGR.
+                bool needsReset = false;
                 for (int x = 0; x < width; x += 2) {
                     int dotBits = 0;
                     int colorWeightSum = 0;
@@ -65,6 +67,10 @@ public static class Braille {
                     }
 
                     if (dotBits == 0) {
+                        if (needsReset) {
+                            _buffer.Append(Constants.Reset);
+                            needsReset = false;
+                        }
                         _ = _buffer.Append(' ');
                     }
                     else {
@@ -73,29 +79,31 @@ public static class Braille {
                         byte G = (byte)(gSum / safeWeight);
                         byte B = (byte)(bSum / safeWeight);
                         int codepoint = 0x2800 + dotBits;
-                        _buffer.AppendCodepoint(codepoint, R, G, B);
+                        _buffer.AppendCodepoint(codepoint, R, G, B, needsReset);
+                        needsReset = true;
                     }
                 }
 
+                if (needsReset) {
+                    _buffer.Append(Constants.Reset);
+                }
                 _ = _buffer.AppendLine();
             }
         });
 
         return _buffer.ToString();
     }
-    private static void AppendCodepoint(this StringBuilder Builder, int codepoint, byte r, byte g, byte b) {
-        // "`e[38;2;{r};{g};{b}m{codepoint}`e[0m"
+    private static void AppendCodepoint(this StringBuilder Builder, int codepoint, byte r, byte g, byte b, bool resetBefore) {
+        // The caller handles resets between cells and at the row boundary.
         _ = Builder.
-        Append(Constants.ESC).
-        Append(Constants.VTFG).
+        Append(resetBefore ? "\x1b[0;38;2;" : "\x1b[38;2;").
         Append(r).
         Append(';').
         Append(g).
         Append(';').
         Append(b).
         Append('m').
-        Append((char)codepoint).
-        Append(Constants.Reset);
+        Append((char)codepoint);
     }
 
     // private static bool IsTransparent(Rgba32 pixel) => pixel.A == 0;

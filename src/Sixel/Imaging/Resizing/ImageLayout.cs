@@ -13,6 +13,11 @@ internal readonly struct ImageLayout {
     internal ImageSize Cells { get; }
     internal ImageSize ScaleCells { get; }
 
+    // Bound a preview's transfer raster, never enlarge it locally. Native-size
+    // layouts equal the source, so omitted dimensions retain the original pixels.
+    internal bool ShouldDownscale(int width, int height) =>
+        width >= Pixels.Width && height >= Pixels.Height && (width > Pixels.Width || height > Pixels.Height);
+
     private ImageLayout(Size pixels, ImageSize cells, ImageSize scaleCells) {
         Pixels = pixels;
         Cells = cells;
@@ -22,23 +27,28 @@ internal readonly struct ImageLayout {
     internal static ImageLayout CalculateKitty(int width, int height, int columns, int rows, CellSize cell) {
         ImageLayout layout = Calculate(width, height, columns, rows, cell, sixel: false);
         ImageSize cells = layout.Cells;
+        Size pixels = layout.Pixels;
         // Kitty derives the omitted axis from the source aspect ratio and rounds occupied
         // cells up. Do not first truncate that dimension to a whole raster pixel.
         if (layout.ScaleCells.Width > 0) {
             long numerator = (long)layout.Pixels.Width * height;
             long denominator = (long)width * cell.PixelHeight;
             cells = new ImageSize(cells.Width, checked((int)((numerator + denominator - 1) / denominator)));
+            pixels.Height = checked((int)(((long)pixels.Width * height + width - 1) / width));
         }
         else if (layout.ScaleCells.Height > 0) {
             long numerator = (long)layout.Pixels.Height * width;
             long denominator = (long)height * cell.PixelWidth;
             cells = new ImageSize(checked((int)((numerator + denominator - 1) / denominator)), cells.Height);
+            pixels.Width = checked((int)(((long)pixels.Height * width + height - 1) / height));
         }
-        return new ImageLayout(layout.Pixels, cells, layout.ScaleCells);
+        return new ImageLayout(pixels, cells, layout.ScaleCells);
     }
 
     internal static ImageSize Measure(int width, int height, CellSize cell, bool sixel) {
         ValidateCell(cell);
+        // Reserve terminal rows for complete sixel bands without padding the raster.
+        // For example, 21 painted pixels occupy 24 band pixels and two 20-pixel rows.
         long occupiedHeight = sixel ? ((long)height + 5) / 6 * 6 : height;
         return new ImageSize(
             checked((int)Math.Max(1, ((long)width + cell.PixelWidth - 1) / cell.PixelWidth)),
@@ -52,6 +62,12 @@ internal readonly struct ImageLayout {
         }
         if (columns < 0 || rows < 0) {
             throw new ArgumentOutOfRangeException(nameof(columns), "Cell bounds cannot be negative; zero means unconstrained.");
+        }
+
+        // Cell occupancy is metadata, not a resize request. Preserve partial cells
+        // and partial sixel bands when neither dimension was explicitly requested.
+        if (columns == 0 && rows == 0) {
+            return new ImageLayout(new Size(width, height), Measure(width, height, cell, sixel), default);
         }
 
         long maxWidth = columns > 0 ? checked(columns * cell.PixelWidth) : 0;

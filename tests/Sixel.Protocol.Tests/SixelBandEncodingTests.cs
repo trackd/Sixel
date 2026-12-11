@@ -8,13 +8,53 @@ namespace Sixel.Protocol.Tests;
 
 /// <summary>Decodes encoder output and compares it with the source pixels.</summary>
 public sealed class SixelBandEncodingTests {
+    [Fact]
+    public void RgbCacheCollisionsAndFrameReusePreservePaletteAssignments() {
+        Dictionary<int, uint> firstBySlot = [];
+        uint first = 0;
+        uint second = 0;
+        for (uint rgb = 0; rgb <= 0xffffff; rgb++) {
+            int slot = (int)(unchecked(rgb * 2654435761u) >> 22);
+            if (firstBySlot.TryGetValue(slot, out first)) {
+                second = rgb;
+                break;
+            }
+            firstBySlot.Add(slot, rgb);
+        }
+        Assert.NotEqual(first, second);
+        Rgba32 left = new((byte)first, (byte)(first >> 8), (byte)(first >> 16));
+        Rgba32 right = new((byte)second, (byte)(second >> 8), (byte)(second >> 16));
+        using Image<Rgba32> image = new(97, 13);
+        for (int y = 0; y < image.Height; y++) {
+            for (int x = 0; x < image.Width; x++) {
+                image[x, y] = (x & 1) == 0 ? left : right;
+            }
+        }
+        string retained = Protocols.Sixel.FrameToSixelString(image.Frames.RootFrame);
+        AssertRoundTrip(image);
+        using Image<Rgba32> black = new(5, 2, new Rgba32(0, 0, 0));
+        AssertRoundTrip(black);
+        using Image<Rgba32> other = new(5, 2, new Rgba32(0, 255, 0));
+        AssertRoundTrip(other);
+        Assert.Equal(retained, Protocols.Sixel.FrameToSixelString(image.Frames.RootFrame));
+        AssertRoundTrip(image);
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
     [InlineData(8)]
     [InlineData(16)]
     [InlineData(17)]
+    [InlineData(24)]
+    [InlineData(25)]
+    [InlineData(32)]
+    [InlineData(63)]
     [InlineData(64)]
+    [InlineData(65)]
+    [InlineData(127)]
+    [InlineData(128)]
+    [InlineData(129)]
     [InlineData(256)]
     public void DenseAndSparsePalettesPreservePixelsAndPartialBands(int colors) {
         using Image<Rgba32> image = new(97, 19);
@@ -27,6 +67,201 @@ public sealed class SixelBandEncodingTests {
         }
         AssertRoundTrip(image);
     }
+
+    [Theory]
+    [InlineData(63, 32, false)]
+    [InlineData(64, 32, true)]
+    [InlineData(65, 32, true)]
+    [InlineData(63, 64, false)]
+    [InlineData(64, 64, true)]
+    [InlineData(65, 64, true)]
+    [InlineData(63, 256, false)]
+    [InlineData(64, 256, true)]
+    [InlineData(65, 256, true)]
+    public void HighColorRowRunsPreservePixelsAtSamplingWidthBoundary(int width, int colors, bool rowRuns) {
+        using Image<Rgba32> image = new(width, 13);
+        for (int y = 0; y < image.Height; y++) {
+            for (int x = 0; x < image.Width; x++) {
+                image[x, y] = IndexedColor((x + y * 37) % colors);
+            }
+        }
+        string text = Protocols.Sixel.FrameToSixelString(image.Frames.RootFrame);
+        Assert.Equal(rowRuns, text.Contains("#0@#1@#2@", StringComparison.Ordinal));
+        AssertRoundTrip(image);
+    }
+
+    [Theory]
+    [InlineData(32)]
+    [InlineData(64)]
+    [InlineData(128)]
+    [InlineData(256)]
+    public void HighColorRowRunsLeaveUnsampledTransparentGapsUnpainted(int colors) {
+        using Image<Rgba32> image = new(128, 13);
+        for (int y = 0; y < image.Height; y++) {
+            for (int x = 0; x < image.Width; x++) {
+                image[x, y] = IndexedColor((x + y * 37) % colors);
+            }
+        }
+        image[3, 2] = default;
+        string text = Protocols.Sixel.FrameToSixelString(image.Frames.RootFrame, out bool transparent);
+        Assert.True(transparent);
+        Assert.Contains("#0@#1@#2@", text, StringComparison.Ordinal);
+        AssertRoundTrip(image);
+    }
+
+    [Theory]
+    [InlineData(23, false)]
+    [InlineData(24, true)]
+    [InlineData(25, true)]
+    [InlineData(31, true)]
+    [InlineData(32, true)]
+    [InlineData(33, true)]
+    [InlineData(63, true)]
+    [InlineData(64, true)]
+    [InlineData(65, true)]
+    public void MediumPaletteRowRunsPreservePixelsAcrossThePaletteBoundary(int colors, bool rowRuns) {
+        using Image<Rgba32> image = new(128, 13);
+        for (int y = 0; y < image.Height; y++) {
+            for (int x = 0; x < image.Width; x++) {
+                image[x, y] = IndexedColor((x + y * 37) % colors);
+            }
+        }
+        string text = Protocols.Sixel.FrameToSixelString(image.Frames.RootFrame);
+        Assert.Equal(rowRuns, text.Contains("#0@#1@#2@", StringComparison.Ordinal));
+        AssertRoundTrip(image);
+        using Image<Rgba32> other = new(2, 1, new Rgba32(255, 0, 0));
+        AssertRoundTrip(other);
+        Assert.Equal(text, Protocols.Sixel.FrameToSixelString(image.Frames.RootFrame));
+    }
+
+    [Theory]
+    [InlineData(32)]
+    [InlineData(64)]
+    public void CorrelatedMediumPalettesKeepCompactCombinedBands(int colors) {
+        using Image<Rgba32> image = new(colors * 4, 12);
+        for (int y = 0; y < image.Height; y++) {
+            for (int x = 0; x < image.Width; x++) {
+                image[x, y] = IndexedColor(x / 4);
+            }
+        }
+        string text = Protocols.Sixel.FrameToSixelString(image.Frames.RootFrame);
+        Assert.Contains("#0!4~$#1!4?", text, StringComparison.Ordinal);
+        Assert.Equal(colors * 2, text.Count(character => character == '~'));
+        AssertRoundTrip(image);
+    }
+
+    [Theory]
+    [InlineData(32)]
+    [InlineData(64)]
+    public void MediumPaletteRowSelectionAllowsChanceColorRepetition(int colors) {
+        using Image<Rgba32> image = new(128, 6);
+        for (int y = 0; y < image.Height; y++) {
+            for (int x = 0; x < image.Width; x++) {
+                image[x, y] = IndexedColor((x + y * 37) % colors);
+            }
+        }
+        // Sixteen isolated horizontal matches are plausible for a small palette;
+        // the old high-color budget incorrectly classified this band as correlated.
+        for (int sample = 0; sample < 16; sample++) {
+            int x = sample * 127 / 31;
+            image[x + 1, 0] = image[x, 0];
+        }
+        string text = Protocols.Sixel.FrameToSixelString(image.Frames.RootFrame);
+        Assert.Equal(5, text.Count(character => character == '$'));
+        AssertRoundTrip(image);
+    }
+
+    [Fact]
+    public void CachedRowPixelsPreserveSelectorWidthsAndRepeatedRuns() {
+        using Image<Rgba32> image = new(271, 13);
+        int[] tail = [0, 9, 9, 10, 10, 10, 99, 99, 99, 99, 100, 255, 255, 255, 0];
+        for (int y = 0; y < image.Height; y++) {
+            for (int x = 0; x < 256; x++) {
+                image[x, y] = IndexedColor((x + y * 37) % 256);
+            }
+            for (int x = 0; x < tail.Length; x++) {
+                image[256 + x, y] = IndexedColor((tail[x] + y * 37) % 256);
+            }
+        }
+        string text = Protocols.Sixel.FrameToSixelString(image.Frames.RootFrame);
+        Assert.Contains("#0@#1@#2@", text, StringComparison.Ordinal);
+        Assert.Contains("#0@#9@@#10@@@#99!4@#100@#255@@@#0@", text, StringComparison.Ordinal);
+        Assert.DoesNotContain('\0', text);
+        AssertRoundTrip(image);
+    }
+
+    [Fact]
+    public void HighColorVerticalRepetitionKeepsCombinedBands() {
+        using Image<Rgba32> image = new(256, 12);
+        for (int y = 0; y < image.Height; y++) {
+            for (int x = 0; x < image.Width; x++) {
+                image[x, y] = IndexedColor(x);
+            }
+        }
+        string text = Protocols.Sixel.FrameToSixelString(image.Frames.RootFrame);
+        Assert.Contains("#0~$#1?~", text, StringComparison.Ordinal);
+        Assert.Equal(512, text.Count(character => character == '~'));
+        AssertRoundTrip(image);
+    }
+
+    [Theory]
+    [InlineData(21844)]
+    [InlineData(21845)]
+    [InlineData(21846)]
+    public void DenseByteBudgetBoundaryPreservesPixels(int width) {
+        using Image<Rgba32> image = new(width, 7);
+        for (int y = 0; y < image.Height; y++) {
+            for (int x = 0; x < image.Width; x++) {
+                image[x, y] = IndexedColor((x + y * 11) % 24);
+            }
+        }
+        AssertRoundTrip(image);
+    }
+
+    [Fact]
+    public void DenseRowsAndSparseBandsCanAlternateAndReuseWorkspace() {
+        using Image<Rgba32> image = new(128, 19);
+        for (int y = 0; y < image.Height; y++) {
+            for (int x = 0; x < image.Width; x++) {
+                int color;
+                if (y < 6) {
+                    color = x % 2;
+                }
+                else if (y < 12) {
+                    color = (x + (y - 6) * 37) % 256;
+                }
+                else if (y < 18) {
+                    color = x;
+                }
+                else {
+                    color = (x + 37) % 256;
+                }
+                image[x, y] = IndexedColor(color);
+            }
+        }
+        string retained = Protocols.Sixel.FrameToSixelString(image.Frames.RootFrame);
+        Assert.Contains("#0@#1@#2@", retained, StringComparison.Ordinal);
+        AssertRoundTrip(image);
+        using Image<Rgba32> small = new(3, 2, new Rgba32(255, 0, 0));
+        AssertRoundTrip(small);
+        Assert.Equal(retained, Protocols.Sixel.FrameToSixelString(image.Frames.RootFrame));
+        AssertRoundTrip(image);
+    }
+
+    [Fact]
+    public void UnquantizedHighColorRowsSupportSelectorsBeyondCache() {
+        using Image<Rgba32> image = new(128, 13);
+        for (int y = 0; y < image.Height; y++) {
+            for (int x = 0; x < image.Width; x++) {
+                image[x, y] = IndexedColor((x + y * 37) % 300);
+            }
+        }
+        string text = Protocols.Sixel.FrameToSixelString(image.Frames.RootFrame);
+        Assert.Contains("#299;2;", text, StringComparison.Ordinal);
+        AssertRoundTrip(image);
+    }
+
+    private static Rgba32 IndexedColor(int index) => new((byte)index, (byte)(index >> 8), (byte)(index * 73));
 
     [Fact]
     public void PaletteGrowthSwitchesStrategyWithoutLeakingBandOrFrameState() {

@@ -9,7 +9,9 @@ namespace Sixel.Terminal;
 
 /// <summary>Fits image content in pixel space before measuring occupied terminal cells.</summary>
 public static class Resizer {
-    /// <summary>Resizes to the requested cell bounds, preserving aspect ratio.</summary>
+    /// <summary>
+    /// Preserves native size by default; explicit cell dimensions resize with aspect ratio preserved and may upscale.
+    /// </summary>
     public static (ImageSize Size, Image<Rgba32> ConsoleImage) OldResizeToCharacterCells(
         Image<Rgba32> image, int maxColors, int? RequestedWidth, int? RequestedHeight, bool quantize = false) {
         ImageLayout layout = ImageLayout.Calculate(image.Width, image.Height,
@@ -28,6 +30,8 @@ public static class Resizer {
     internal static Image<Rgba32> ResizeToPixels(Image<Rgba32> image, Size pixels, int maxColors) {
         if (image.Width != pixels.Width || image.Height != pixels.Height) {
             image.Mutate(ctx => ctx.Resize(new ResizeOptions {
+                // ImageLayout already fitted the aspect ratio. Apply those exact pixels
+                // without a second fit or a rounded cell-sized padding canvas.
                 Mode = ResizeMode.Stretch,
                 Size = pixels,
                 Sampler = KnownResamplers.Bicubic,
@@ -35,7 +39,10 @@ public static class Resizer {
             }));
         }
         if (maxColors > 0) {
-            HexadecatreeQuantizer quantizer = new(new() { MaxColors = maxColors });
+            HexadecatreeQuantizer quantizer = new(new() {
+                MaxColors = maxColors,
+                Dither = FloydSteinbergDither.Instance
+            });
             int workers = Math.Min(4, Environment.ProcessorCount);
             if (image.Configuration.MaxDegreeOfParallelism > 0) {
                 workers = Math.Min(workers, image.Configuration.MaxDegreeOfParallelism);

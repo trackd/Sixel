@@ -98,9 +98,26 @@ See `Get-Help <command> -Full` for parameters and examples.
 `[Sixel.Terminal.Compatibility]::SetCellSize(width, height)` rather than letting
 Sixel query the terminal.
 
-Kitty, inline images and Good Image use protocol headers to size the original image
-in the terminal. Supported source payloads pass through unchanged; other formats
-are converted without resizing. Sixel, blocks and braille need local raster sizing.
+Without `Width` or `Height` (or with both set to zero), Sixel, Kitty, inline images
+and Good Image keep their native
+pixel size. Explicit dimensions can upscale or downscale while preserving aspect
+ratio; when both are supplied, the image fits within both bounds. Output cell
+dimensions round up to include partial cells and Sixel's six-row bands; that
+rounding does not resize or pad the source raster.
+For example, a 21-pixel-high Sixel image occupies 24 pixels in sixel bands and
+reserves two 20-pixel terminal rows for cursor placement, without padding the
+bitmap to 40 pixels.
+
+Kitty and Good Image fit bounded previews before encoding, avoiding a full-resolution
+transfer for a small display. Native-size and enlarged displays retain source pixels.
+Good Image keeps named uploads and `-Passthrough` sources intact. Inline images retain
+supported original payloads and delegate scaling to the terminal. Sixel, blocks and
+braille need local raster sizing.
+
+On PowerShell 7, small Sixel and Kitty previews of large JPEGs use reduced decoding,
+retaining at least four times the final width and height before resizing. This
+improves speed but can produce slightly different pixels from decoding the
+full-resolution JPEG first.
 
 ## Authors
 

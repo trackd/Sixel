@@ -62,7 +62,7 @@ public sealed class ConvertSixelGifCmdlet : ImageInputCmdletBase, IDisposable {
     public int MaxColors { get; set; } = 256;
 
     [Parameter(
-        HelpMessage = "Width of the image in character cells, the height will be scaled to maintain aspect ratio."
+        HelpMessage = "Requested width in character cells; may enlarge the GIF. Omit it or use zero to preserve native size."
     )]
     [ValidateTerminalWidth()]
     [ValidateRange(0, int.MaxValue)]

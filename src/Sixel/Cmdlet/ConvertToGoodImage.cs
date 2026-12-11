@@ -233,6 +233,7 @@ public sealed class ConvertGoodImageCmdlet : ImageInputCmdletBase {
             Action = Action.Equals("Upload", StringComparison.OrdinalIgnoreCase) ? GoodImageAction.Upload : GoodImageAction.Display,
             Format = format,
             RequestStatus = RequestStatus.IsPresent,
+            Passthrough = Passthrough.IsPresent,
             Headers = Header,
             Render = new GoodImageRender {
                 Alignment = Alignment,

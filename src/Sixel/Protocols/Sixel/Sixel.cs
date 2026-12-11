@@ -7,18 +7,21 @@ public static partial class Sixel {
     // Backends supply RGBA pixel runs row by row; palette assignment and band
     // encoding are independent of the image library.
     //
-    // A band is six pixel rows. Each colour used in the band is written once:
+    // A band is six pixel rows. Usually each colour used in the band is written once:
     // "#n" followed by its sixel columns, colours separated by "$" (return to the
     // band start) and bands by "-". Transparent pixels are never painted, gaps
     // inside a colour are skipped with "?" and nothing is written after a colour's
     // last painted column. Compared with one pass per pixel row this writes each
-    // painted column once per colour instead of up to six times.
+    // painted column once per colour instead of up to six times. High-entropy
+    // bands can be shorter and faster as row runs when colours rarely repeat.
     private sealed class FrameEncoder : IDisposable {
         private const int MaximumCachedCapacity = 65536;
         private const int MaximumCachedBytes = 256 * 1024;
         private const int MaximumSharedBytes = 8 * 1024 * 1024;
         private const int BandHeight = 6;
-        private const int MaximumDenseColors = 16;
+        private const int MaximumDenseColors = 24;
+        private const int MaximumDenseBytes = 512 * 1024;
+        private const int MinimumRowColors = 24;
         private const char SixelBase = '?';
         [ThreadStatic]
         private static FrameEncoder? cached;
@@ -26,6 +29,8 @@ public static partial class Sixel {
         private readonly StringBuilder data;
         private readonly StringBuilder paletteData;
         private readonly Dictionary<uint, int> palette = new(256);
+        // A bounded shortcut for repeated RGB lookups; hash collisions still use the dictionary.
+        private readonly ColorEntry[] colorCache = new ColorEntry[1024];
         private int width;
         private int height;
         private int row;
@@ -48,7 +53,7 @@ public static partial class Sixel {
         private int[] entryColumn = [];
         private int[] entryNext = [];
         private byte[] entryBits = [];
-        // Small palettes use contiguous column masks instead of linked sparse entries.
+        // Bounded palettes use contiguous column masks instead of linked sparse entries.
         private byte[] denseBand = [];
 
         private FrameEncoder(int capacity) {
@@ -79,6 +84,7 @@ public static partial class Sixel {
             data.Clear();
             paletteData.Clear();
             palette.Clear();
+            Array.Clear(colorCache, 0, colorCache.Length);
             this.width = width;
             this.height = height;
             row = 0;
@@ -115,7 +121,7 @@ public static partial class Sixel {
             }
             long bufferBytes = ((long)data.Capacity + paletteData.Capacity) * sizeof(char) +
                 ((long)band.Length + colorHead.Length + colorTail.Length + bandColors.Length +
-                    entryColumn.Length + entryNext.Length) * sizeof(int) + entryBits.Length + denseBand.Length;
+                    entryColumn.Length + entryNext.Length) * sizeof(int) + entryBits.Length + denseBand.Length + colorCache.Length * (sizeof(uint) + sizeof(int));
             if (data.Capacity <= MaximumCachedCapacity && paletteData.Capacity <= 8192 && bufferBytes <= MaximumCachedBytes) {
                 cached ??= this;
             }
@@ -129,8 +135,11 @@ public static partial class Sixel {
             int color = -1;
             if (alpha != 0) {
                 uint rgb = (uint)(red | (green << 8) | (blue << 16));
-                if (!palette.TryGetValue(rgb, out color)) {
+                if (!TryGetColor(rgb, out color)) {
                     color = AddColor(rgb, red, green, blue);
+                    ref ColorEntry entry = ref colorCache[(int)(unchecked(rgb * 2654435761u) >> 22)];
+                    entry.Color = rgb;
+                    entry.Index = color + 1;
                 }
             }
             else {
@@ -153,6 +162,24 @@ public static partial class Sixel {
             column += count;
         }
 
+        private struct ColorEntry {
+            internal uint Color;
+            internal int Index;
+        }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private bool TryGetColor(uint rgb, out int color) {
+            ref ColorEntry entry = ref colorCache[(int)(unchecked(rgb * 2654435761u) >> 22)];
+            if (entry.Index != 0 && entry.Color == rgb) {
+                color = entry.Index - 1;
+                return true;
+            }
+            if (palette.TryGetValue(rgb, out color)) {
+                entry.Color = rgb;
+                entry.Index = color + 1;
+                return true;
+            }
+            return false;
+        }
         private int AddColor(uint rgb, byte red, byte green, byte blue) {
             int color = palette.Count;
             palette.Add(rgb, color);
@@ -206,10 +233,18 @@ public static partial class Sixel {
 
         /// <summary>Encodes the first <paramref name="rows"/> rows of the band buffer.</summary>
         private void WriteBand(int rows) {
-            if (palette.Count <= MaximumDenseColors) {
+            if (palette.Count >= MinimumRowColors && PreferRowRuns(rows)) {
+                WriteRowRuns(rows);
+                return;
+            }
+            if (palette.Count <= MaximumDenseColors && (long)palette.Count * width <= MaximumDenseBytes) {
                 WriteDenseBand(rows);
                 return;
             }
+            WriteSparseBand(rows);
+        }
+
+        private void WriteSparseBand(int rows) {
             int entries = 0;
             bandColorCount = 0;
             // Column-major so each colour's entries are linked in column order.
@@ -269,6 +304,91 @@ public static partial class Sixel {
             }
         }
 
+        private bool PreferRowRuns(int rows) {
+            // Sampling chooses a lossless wire representation, never different pixels.
+            // Rows suit bands with little horizontal or vertical colour repetition.
+            const int sampleCount = 32;
+            if (width < sampleCount * 2) {
+                return false;
+            }
+            int matches = 0;
+            int rowPairs = rows * (rows - 1) / 2;
+            int comparisons = sampleCount * rowPairs + (sampleCount - 1) * rows;
+            // Smaller palettes repeat by chance more often. Allow twice their
+            // uniform collision rate; correlated bands still keep colour planes.
+            int maximumMatches = comparisons / Math.Min(64, palette.Count / 2);
+            for (int sample = 0; sample < sampleCount; sample++) {
+                int x = (int)((long)sample * (width - 1) / (sampleCount - 1));
+                for (int y = 0; y < rows; y++) {
+                    int color = band[y * width + x];
+                    if (color < 0) {
+                        return false;
+                    }
+                    if (x + 1 < width) {
+                        if (band[y * width + x + 1] == color) {
+                            matches++;
+                        }
+                    }
+                    for (int previous = 0; previous < y; previous++) {
+                        if (band[previous * width + x] == color) {
+                            matches++;
+                        }
+                    }
+                }
+                // Once the final budget is exceeded, later samples cannot change the choice.
+                if (matches > maximumMatches) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private void WriteRowRuns(int rows) {
+            for (int y = 0; y < rows; y++) {
+                if (y > 0) {
+                    data.Append(Constants.SixelDECGCR);
+                }
+                char[] pixels = RowColorSelectors.Pixels[y];
+                int offset = y * width;
+                int end = width;
+                while (end > 0 && band[offset + end - 1] < 0) {
+                    end--;
+                }
+                char sixel = (char)(SixelBase + (1 << y));
+                for (int x = 0; x < end;) {
+                    int color = band[offset + x];
+                    int run = 1;
+                    if (x + 1 < end && band[offset + x + 1] == color) {
+#if NET8_0_OR_GREATER
+                        int different = band.AsSpan(offset + x + 2, end - x - 2).IndexOfAnyExcept(color);
+                        run = different < 0 ? end - x : different + 2;
+#else
+                        while (x + run < end && band[offset + x + run] == color) {
+                            run++;
+                        }
+#endif
+                    }
+                    if (color < 0) {
+                        data.AppendRun(SixelBase, run);
+                    }
+                    else if (run == 1 && (uint)color < (uint)RowColorSelectors.Values.Length) {
+                        int tokenStart = color * RowColorSelectors.PixelStride;
+                        int tokenLength = RowColorSelectors.Values[color].Length + 1;
+#if NET8_0_OR_GREATER
+                        data.Append(pixels.AsSpan(tokenStart, tokenLength));
+#else
+                        data.Append(pixels, tokenStart, tokenLength);
+#endif
+                    }
+                    else {
+                        AppendColor(data, color);
+                        data.AppendRun(sixel, run);
+                    }
+                    x += run;
+                }
+            }
+        }
+
         private void WriteDenseBand(int rows) {
             int length = checked(palette.Count * width);
             if (denseBand.Length < length) {
@@ -320,6 +440,44 @@ public static partial class Sixel {
         }
     }
 
+    // Row runs can select a colour for every pixel. Avoid formatting those IDs repeatedly.
+    private static class RowColorSelectors {
+        // "#255" plus one sixel character. Six bounded tables avoid formatting or
+        // separate selector/pixel writes for the common single-pixel row run.
+        internal const int PixelStride = 5;
+        internal static readonly string[] Values = Create();
+        internal static readonly char[][] Pixels = CreatePixels();
+        private static char[][] CreatePixels() {
+            char[][] pixels = new char[6][];
+            for (int row = 0; row < pixels.Length; row++) {
+                char[] colors = new char[Values.Length * PixelStride];
+                for (int color = 0; color < Values.Length; color++) {
+                    string selector = Values[color];
+                    int start = color * PixelStride;
+                    selector.CopyTo(0, colors, start, selector.Length);
+                    colors[start + selector.Length] = (char)('?' + (1 << row));
+                }
+                pixels[row] = colors;
+            }
+            return pixels;
+        }
+        private static string[] Create() {
+            string[] selectors = new string[256];
+            for (int color = 0; color < selectors.Length; color++) {
+                selectors[color] = "#" + color.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+            return selectors;
+        }
+    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void AppendColor(StringBuilder builder, int color) {
+        if ((uint)color < (uint)RowColorSelectors.Values.Length) {
+            builder.Append(RowColorSelectors.Values[color]);
+        }
+        else {
+            builder.Append(Constants.SixelColorStart).Append(color);
+        }
+    }
     private static void AddColorToPalette(this StringBuilder sixelBuilder, byte red, byte green, byte blue, int colorIndex) {
         // rgb 0-255 needs to be translated to 0-100 for sixel, rounded to nearest.
         (int r, int g, int b) = (

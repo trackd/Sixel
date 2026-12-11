@@ -11,7 +11,7 @@ public sealed class PngFrameBufferTests {
     [InlineData("png")]
     [InlineData("gif")]
     [InlineData("apng")]
-    public void PngFrameRangesMatchIsolatedCloneBytesWithoutMutatingSource(string format) {
+    public void PngFrameRangesPreserveDecodedPixelsWithoutMutatingSource(string format) {
         using MemoryStream source = Source(format);
         using ImageBackend backend = ImageBackend.Load(source);
         int frames = backend.FrameCount;
@@ -22,14 +22,12 @@ public sealed class PngFrameBufferTests {
         for (int index = 0; index < frames; index++) {
             // Static PNGs and an APNG poster have no animation delay.
             int? delay = format == "gif" || (format == "apng" && index >= first) ? backend.FrameDelay(index) : null;
-            using MemoryStream expected = new MemoryStream();
-            using (Image<Rgba32> clone = backend.NativeImage.Frames.CloneFrame(index)) {
-                clone.SaveAsPng(expected);
-            }
             byte[] pixels = backend.FrameBytes(index, 32);
             ArraySegment<byte> range = backend.FramePngBuffer(index);
-            Assert.Equal(expected.ToArray(), range.AsSpan().ToArray());
             using Image<Rgba32> decoded = Image.Load<Rgba32>(range.AsSpan());
+            byte[] actual = new byte[pixels.Length];
+            decoded.CopyPixelDataTo(actual);
+            Assert.Equal(pixels, actual);
             Assert.Single(decoded.Frames);
             Assert.Equal(backend.Width, decoded.Width);
             Assert.Equal(backend.Height, decoded.Height);

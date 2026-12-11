@@ -68,8 +68,8 @@ cells like text and are fitted, aligned and layered by policy. The specification
 change. ConvertTo-Sixel -Protocol GoodImageProtocol gives the same default output; this cmdlet exposes
 the rest of the protocol.
 
-By default the source is sent at its original resolution and the terminal fits it to Width and Height
-using the render headers (o=s,f=4,c,r,z=1,a=1). Single-frame PNG bytes are preserved. Output contains only protocol content, without row reservation,
+With Width and Height omitted or zero, the source is sent at its native pixel size (z=0). A smaller fitted oneshot preview is downscaled before encoding to bound transfer size. Named images, uploads, crops, other resize policies and -Passthrough retain the source raster.
+Explicit dimensions can enlarge or shrink it using fit-to-cell render headers (o=s,f=4,c,r,z=1,a=1). Explicit advanced Resize modes still apply. Single-frame PNG bytes are preserved when no local resize is needed. Output contains only protocol content, without row reservation,
 cursor save/restore, or added newlines. Name uploads and renders by name instead,
 which also allows a crop. Render, Release, QueryLimits and Command produce the other operations.
 
@@ -460,7 +460,7 @@ Accept wildcard characters: False
 
 ### -Passthrough
 
-Retained for compatibility. Source-size transfer is now the default: a single-frame PNG is sent byte for byte, anything else is re-encoded without resizing. The terminal scales it into the cells and fills uncovered areas with its background. Specifying this switch does not change the default behavior.
+Preserves the original raster even for a smaller fitted preview, leaving scaling to the terminal. A single-frame PNG is sent byte for byte; other formats are re-encoded without resizing. Named images and upload operations already retain the source raster.
 
 ```yaml
 Type: SwitchParameter

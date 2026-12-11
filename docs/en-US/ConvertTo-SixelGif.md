@@ -166,6 +166,8 @@ Accept wildcard characters: False
 
 Width of the image in character cells, the height will be scaled to maintain aspect ratio.  
 
+Omit Width or use zero to preserve the GIF's native pixel size. An explicit positive width can enlarge or shrink every frame while preserving aspect ratio.
+
 ```yaml
 Type: int
 Parameter Sets: (All)

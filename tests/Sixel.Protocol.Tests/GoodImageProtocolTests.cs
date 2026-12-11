@@ -99,7 +99,7 @@ public sealed class GoodImageProtocolTests {
         (ImageSize size, string data) = ConvertTo.ConsoleImage(ImageProtocol.GoodImageProtocol, Png(31, 21), 256, 0, 0, true);
         Assert.Equal(4, size.Width);
         Assert.Equal(2, size.Height);
-        string prefix = Dcs + "o=s,f=4,c=4,r=2,z=1,a=1;!";
+        string prefix = Dcs + "o=s,f=4,c=4,r=2,z=0,a=1;!";
         Assert.StartsWith(prefix, data, StringComparison.Ordinal);
         Assert.EndsWith(St, data, StringComparison.Ordinal);
         string base64 = data.Substring(prefix.Length, data.Length - prefix.Length - St.Length);
@@ -109,6 +109,19 @@ public sealed class GoodImageProtocolTests {
         Assert.Equal(31, decoded.Width);
         Assert.Equal(21, decoded.Height);
         Assert.Equal(255, decoded[30, 20].A);
+    }
+
+    [Theory]
+    [InlineData(GoodImageResize.NoResize, 0)]
+    [InlineData(GoodImageResize.ResizeToFit, 0)]
+    [InlineData(GoodImageResize.ResizeToFill, 2)]
+    [InlineData(GoodImageResize.StretchToFill, 3)]
+    public void UnboundedGoodImageKeepsNativeSizeUnlessAnAdvancedResizeModeIsRequested(GoodImageResize resize, int header) {
+        using Stream input = Png(31, 21);
+        (string Text, ImageSize Cells, Size Pixels) result = GoodImage.Encode(input,
+            new GoodImageOptions { Render = new GoodImageRender { Resize = resize } });
+        Assert.Equal(new Size(31, 21), result.Pixels);
+        Assert.Contains(",c=4,r=2,z=" + header + ",a=1", result.Text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -149,7 +162,7 @@ public sealed class GoodImageProtocolTests {
         (string text, ImageSize cells, _) = GoodImage.Encode(Png(100, 1000), options);
         Assert.Equal(50, cells.Height);
         Assert.Equal(10, cells.Width);
-        Assert.StartsWith(Dcs + "o=s,f=4,c=10,r=50,z=1,a=1;!", text, StringComparison.Ordinal);
+        Assert.StartsWith(Dcs + "o=s,f=4,c=10,r=50,z=0,a=1;!", text, StringComparison.Ordinal);
         Assert.EndsWith(St, text, StringComparison.Ordinal);
     }
 
@@ -158,7 +171,7 @@ public sealed class GoodImageProtocolTests {
         GoodImageOptions options = Options();
         options.Render.UpdateCursor = true;
         (string text, _, _) = GoodImage.Encode(Png(31, 21), options);
-        Assert.StartsWith(Dcs + "o=s,f=4,c=4,r=2,z=1,a=1,u;!", text, StringComparison.Ordinal);
+        Assert.StartsWith(Dcs + "o=s,f=4,c=4,r=2,z=0,a=1,u;!", text, StringComparison.Ordinal);
         Assert.EndsWith(St, text, StringComparison.Ordinal);
     }
 
@@ -174,14 +187,14 @@ public sealed class GoodImageProtocolTests {
     }
 
     [Fact]
-    public void PassthroughSendsTheSourceAndTheTerminalScales() {
+    public void PassthroughSendsTheSourceWithoutScalingByDefault() {
         MemoryStream source = Png(31, 21);
         byte[] original = source.ToArray();
         GoodImageOptions options = Options();
         (string text, ImageSize cells, Size pixels) = GoodImage.Encode(source, options);
         Assert.Equal((4, 2), (cells.Width, cells.Height));
         Assert.Equal((31, 21), (pixels.Width, pixels.Height));
-        Assert.Equal(Dcs + "o=s,f=4,c=4,r=2,z=1,a=1;!" + Convert.ToBase64String(original) + St, text);
+        Assert.Equal(Dcs + "o=s,f=4,c=4,r=2,z=0,a=1;!" + Convert.ToBase64String(original) + St, text);
     }
 
     [Fact]
@@ -215,7 +228,7 @@ public sealed class GoodImageProtocolTests {
         (string text, ImageSize cells, Size pixels) = GoodImage.Encode(Png(100, 100), options);
         Assert.Equal((2, 1), (cells.Width, cells.Height));
         Assert.Equal(100, pixels.Width);
-        Assert.EndsWith(Dcs + "o=r,n=c,c=2,r=1,z=1,a=1,x=10,y=0,w=20,h=20" + St, text, StringComparison.Ordinal);
+        Assert.EndsWith(Dcs + "o=r,n=c,c=2,r=1,z=0,a=1,x=10,y=0,w=20,h=20" + St, text, StringComparison.Ordinal);
     }
 
     private static MemoryStream Png(int width, int height) {

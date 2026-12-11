@@ -1,6 +1,8 @@
 #if !NET472
 using System.Runtime.InteropServices;
 using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.Formats;
+using SixLabors.ImageSharp.Formats.Jpeg;
 using SixLabors.ImageSharp.PixelFormats;
 using Sixel.Terminal.Models;
 
@@ -23,6 +25,82 @@ internal sealed class ImageBackend : IDisposable {
         catch (ImageFormatException exception) {
             // One exception type for unreadable input on both backends.
             throw new InvalidDataException(exception.Message, exception);
+        }
+    }
+    internal static bool CanDownscalePreview(Stream source, int columns, int rows, CellSize cell) {
+        if (!source.CanSeek || columns == 0 && rows == 0) {
+            return false;
+        }
+        // Image-input cmdlets rewind seekable streams, including sliced MemoryStreams.
+        source.Position = 0;
+        try {
+            ImageInfo info = Image.Identify(new DecoderOptions { SkipMetadata = true }, source);
+            ImageLayout layout = ImageLayout.Calculate(info.Width, info.Height, columns, rows, cell, sixel: false);
+            return info.FrameMetadataCollection.Count == 1 && layout.ShouldDownscale(info.Width, info.Height);
+        }
+        catch (ImageFormatException exception) {
+            throw new InvalidDataException(exception.Message, exception);
+        }
+        finally {
+            source.Position = 0;
+        }
+    }
+    internal static ImageBackend LoadSixel(Stream source, int columns, int rows, CellSize cell, out ImageLayout layout) =>
+        LoadSized(source, columns, rows, cell, sixel: true, kitty: false, out layout);
+
+    internal static ImageBackend LoadPreview(Stream source, int columns, int rows, CellSize cell, out ImageLayout layout, bool kitty = true) {
+        if (source.CanSeek) {
+            source.Position = 0;
+        }
+        return LoadSized(source, columns, rows, cell, sixel: false, kitty, out layout);
+    }
+
+    private static ImageBackend LoadSized(Stream source, int columns, int rows, CellSize cell, bool sixel, bool kitty, out ImageLayout layout) {
+        try {
+            if (source.CanSeek && (columns > 0 || rows > 0)) {
+                ImageInfo? info = IdentifyJpeg(source);
+                if (info is not null) {
+                    layout = kitty
+                        ? ImageLayout.CalculateKitty(info.Width, info.Height, columns, rows, cell)
+                        : ImageLayout.Calculate(info.Width, info.Height, columns, rows, cell, sixel);
+                    // Keep at least four source pixels per final pixel on each axis.
+                    // IDCT scaling needs a further factor of two to reduce the decode.
+                    if ((long)info.Width >= (long)layout.Pixels.Width * 8 && (long)info.Height >= (long)layout.Pixels.Height * 8) {
+                        DecoderOptions options = new() {
+                            TargetSize = new Size(checked(layout.Pixels.Width * 4), checked(layout.Pixels.Height * 4))
+                        };
+                        JpegDecoderOptions jpeg = new() { GeneralOptions = options, ResizeMode = JpegDecoderResizeMode.IdctOnly };
+                        return new(JpegDecoder.Instance.Decode<Rgba32>(jpeg, source));
+                    }
+                }
+            }
+        }
+        catch (ImageFormatException exception) {
+            throw new InvalidDataException(exception.Message, exception);
+        }
+        ImageBackend image = Load(source);
+        try {
+            layout = kitty
+                ? ImageLayout.CalculateKitty(image.Width, image.Height, columns, rows, cell)
+                : ImageLayout.Calculate(image.Width, image.Height, columns, rows, cell, sixel);
+            return image;
+        }
+        catch {
+            image.Dispose();
+            throw;
+        }
+    }
+    private static ImageInfo? IdentifyJpeg(Stream source) {
+        long start = source.Position;
+        try {
+            if (source.ReadByte() != 0xff || source.ReadByte() != 0xd8) {
+                return null;
+            }
+            source.Position = start;
+            return Image.Identify(new DecoderOptions { SkipMetadata = true }, source);
+        }
+        finally {
+            source.Position = start;
         }
     }
     internal int Width => image.Width;
@@ -108,8 +186,13 @@ internal sealed class ImageBackend : IDisposable {
 
     internal ArraySegment<byte> FramePngBuffer(int index) {
         using MemoryStream stream = new MemoryStream();
-        using Image<Rgba32> singleFrame = image.Frames.CloneFrame(index);
-        singleFrame.SaveAsPng(stream);
+        if (index == 0 && image.Frames.Count == 1) {
+            PngEncoding.Save(image, stream);
+        }
+        else {
+            using Image<Rgba32> singleFrame = image.Frames.CloneFrame(index);
+            PngEncoding.Save(singleFrame, stream);
+        }
         // MemoryStream owns an ordinary managed array, not pooled image memory.
         // The returned range keeps it alive after the stream and frame are disposed.
         return new ArraySegment<byte>(stream.GetBuffer(), 0, checked((int)stream.Length));

@@ -177,7 +177,8 @@ public sealed class PixelLoopTests {
 
             _ = expected.Append(' ').AppendLine();
         }
-        Assert.Equal(expected.ToString(), Blocks.ProcessFrameBlocks(image.Frames.RootFrame));
+        string actual = Blocks.ProcessFrameBlocks(image.Frames.RootFrame);
+        Assert.Equal(expected.ToString(), ExpandCombinedReset(actual));
     }
 
     [Theory]
@@ -201,7 +202,7 @@ public sealed class PixelLoopTests {
             }
             _ = expected.AppendLine();
         }
-        Assert.Equal(expected.ToString(), BrailleFrame(image.Frames.RootFrame));
+        Assert.Equal(expected.ToString(), ExpandCombinedReset(BrailleFrame(image.Frames.RootFrame)));
     }
 
     [Fact]
@@ -211,4 +212,30 @@ public sealed class PixelLoopTests {
         image[0, 1] = new Rgba32(0, 0, 255, 224);
         Assert.Equal("\u001b[38;2;31;0;223m⠃\u001b[0m" + Environment.NewLine, BrailleFrame(image.Frames.RootFrame));
     }
+
+    [Fact]
+    public void BlockSgrMergingClearsBackgroundBeforeTransparentCells() {
+        using Image<Rgba32> image = new(3, 2);
+        image[0, 0] = new Rgba32(255, 0, 0);
+        image[0, 1] = new Rgba32(0, 0, 255);
+        image[1, 0] = new Rgba32(0, 255, 0);
+        string actual = Blocks.ProcessFrameBlocks(image.Frames.RootFrame);
+        Assert.Equal("\x1b[38;2;255;0;0;48;2;0;0;255m▀\x1b[0;38;2;0;255;0m▀\x1b[0m " + Environment.NewLine, actual);
+        Assert.Equal(actual.Length + 2, ExpandCombinedReset(actual).Length);
+    }
+
+    [Fact]
+    public void BrailleClearsForegroundBeforeTransparentSpaceAndAtLineEnd() {
+        using Image<Rgba32> image = new(5, 4);
+        for (int y = 0; y < 4; y++) {
+            image[0, y] = new Rgba32(255, 0, 0);
+            image[1, y] = new Rgba32(255, 0, 0);
+            image[4, y] = new Rgba32(0, 0, 255);
+        }
+        Assert.Equal("\x1b[38;2;255;0;0m⣿\x1b[0m \x1b[38;2;0;0;255m⡇\x1b[0m" + Environment.NewLine,
+            BrailleFrame(image.Frames.RootFrame));
+    }
+
+    private static string ExpandCombinedReset(string text) =>
+        text.Replace("\x1b[0;38;2;", "\x1b[0m\x1b[38;2;", StringComparison.Ordinal);
 }

@@ -5,7 +5,7 @@ namespace Sixel.Terminal;
 
 /// <summary>Placement used by image formatting and GIF playback, never by conversion.</summary>
 internal static class ImagePlacement {
-    // DECSDM reset allows inline scrolling; mode 8452 reset advances down.
+    // Request inline scrolling with the optional cursor-right mode disabled.
     // XTSAVE keeps the user's settings (Contour sets 8452 by default) for RestoreSixelModes.
     internal const string SixelModes = "\x1b[?80;8452s\x1b[?80l\x1b[?8452l";
     // XTRESTORE; terminals without XTSAVE ignore both.
