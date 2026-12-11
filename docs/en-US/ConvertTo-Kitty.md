@@ -51,47 +51,17 @@ ConvertTo-Kitty -Reference <String> [-Medium <String>] [-Action <String>] [-Form
 
 ## DESCRIPTION
 
-Windows PowerShell 5.1 uses System.Drawing for BMP, GIF, JPEG, PNG, and TIFF input,
-including GIF animation. PowerShell 7 retains ImageSharp and its additional codecs.
-The Kitty wire controls, raw RGB/RGBA output, and PNG output are available on both engines.
-Raw indexed formats (`f=8` palette indices and `f=16` index/alpha pairs, Kitty 0.50+)
-are available through Command/Payload and KittyProtocol; decoded-image Format remains Png/Rgb/Rgba.
-Indexed transfers validate one or two bytes per pixel respectively and cannot load animation frames.
+Converts images to Kitty graphics sequences for display in a compatible terminal.
+Supports image uploads, placements, animation, Unicode placeholders, and raw protocol commands.
+Available features depend on the terminal; use Force to skip compatibility checks.
 
-A separate preview encoder for the Kitty graphics protocol. ConvertTo-Sixel and its existing Kitty path are unchanged.
-Returns the image/control sequence as a string. The first eligible cmdlet execution
-probes terminal capabilities and metrics; use Force to suppress this terminal I/O.
-Import, discovery, completion, and passive getters do not probe.
-The receiving terminal determines which protocol features it implements.
+Without Width or Height, images display at their original size. Specify either dimension
+to resize while preserving aspect ratio, or both to fit within the requested bounds.
+Width and Height on the output describe the display size in terminal cells;
+PixelWidth and PixelHeight describe the converted image size in pixels.
 
-Feature checks use [Sixel.Terminal.Compatibility]::GetKittyCapabilities(). The probe also sends
-feature queries (a=q,i=<id>,e=<action>, standardized in Kitty 0.50) for placements (crop x/y/w/h,
-Unicode placeholders U, relative placements P/Q/H/V), transmission, animation (a and f) and frame
-composition (c). When the terminal answers with e=<action>, the keys it echoes decide
-SourceRectangle, UnicodePlaceholders, RelativePlacements, Animation and FrameComposition, overriding
-the terminal/version table; Evidence lists the replies used. A terminal that ignores e or answers
-without e= keeps the table's values. Unknown features need Force, except source rectangles, image
-numbers and file transfer, which are refused only when known to be unsupported.
-Echoed values must match the requested value. Automatic animation additionally requires frame
-overwrite (`X=1`); the probe asks about that mode separately from animation action support.
-A separate one-pixel indexed-format query supplies IndexedColor evidence.
-
-Terminal identity cannot establish access to a client-local file or shared-memory object, especially
-over SSH. FileTransfer and SharedMemory therefore remain Unknown without resource evidence.
-Applications owning terminal I/O can use KittySession.ExecuteTransfer with `a=q,i=<id>` and the
-appropriate format/dimensions to check a real resource, or execute the actual upload and inspect
-its acknowledgement. Resources must stay alive through the reply. A query does not acquire image
-ownership. KittySession.Execute also accepts payload-free feature queries and returns FeatureAction
-and FeatureKeys; an ordinary reply without e is not evidence that the requested extension works.
-
-Decoded images are resized in pixel space with aspect ratio preserved and no transparent cell padding.
-Native placement uses exact pixel dimensions, avoiding rounding a partial cell into a larger raster.
-Width/Height output properties describe occupied cells using the chosen cell metrics; PixelWidth/PixelHeight describe the actual raster.
-Explicit advanced placement controls can change the display footprint independently of those raster measurements.
-
-Use Command for display, deletion, animation control, composition, queries, or raw transfer.
-Case-sensitive string entries preserve pairs such as i/I, x/X, and s/S in PowerShell.
-Use the examples below to compare image transmission, placement, and animation.
+Returns a string that can be displayed, saved, or passed to another command.
+Use Command for operations such as placing or deleting an uploaded image.
 
 ## EXAMPLES
 
@@ -137,7 +107,7 @@ Sixel returns a string and does not change the caller's console encoding.
 
 ### -Force
 
-Bypass terminal feature compatibility checks and skip automatic terminal probing. Wire validation still applies. Without Force, a feature the terminal's feature-query replies or version mark Unsupported (or, for most extensions, Unknown) is refused. Uses cached/environment information and fallback cell sizing when measurements are unavailable. A later invocation without Force can still perform the session's first probe.
+Skips terminal compatibility checks. Use this when you know the terminal supports the requested protocol or operation.
 
 ```yaml
 Type: SwitchParameter
@@ -198,7 +168,7 @@ Accept wildcard characters: False
 
 ### -Timeout
 
-Download timeout. Default: 15 seconds.
+Maximum time allowed to download an image. The default is 15 seconds. Stopping the pipeline cancels a pending download.
 
 ```yaml
 Type: TimeSpan
@@ -318,7 +288,7 @@ Accept wildcard characters: False
 
 ### -Width
 
-Maximum raster width in cells for decoded images. Combined with Height, fits within both constraints while preserving aspect ratio. For references, sets placement columns c without reading image data.
+Requested image width in terminal columns. Combined with Height, fits within both bounds while preserving aspect ratio. For a Reference, sets the display width.
 
 ```yaml
 Type: Int32
@@ -333,7 +303,7 @@ Accept wildcard characters: False
 
 ### -Height
 
-Maximum raster height in cells for decoded images. For references, sets placement rows r.
+Requested image height in terminal rows. Combined with Width, fits within both bounds while preserving aspect ratio. For a Reference, sets the display height.
 
 ```yaml
 Type: Int32
@@ -564,12 +534,8 @@ Kitty escape sequences. Decoded image output also has Width, Height, PixelWidth,
 
 ## NOTES
 
-Preview API. Import and completion are passive. The first eligible ConsoleHost execution probes once; pending input, redirection, known input-reader call stacks, or Force skip probing. Explicit RefreshTerminalInfo can refresh the cache. Exceptionally late replies and concurrent input readers remain a limitation.
-Nonzero image IDs are caller-managed; use distinct IDs when retaining multiple images.
-KittyTransfer provides disposable local resource creation. KittyResponse and KittySession support acknowledgement parsing and caller-owned exchanges; see the preview guide. Input routing and live terminal state remain application-owned.
+Use distinct nonzero ImageId values when keeping multiple images in the terminal.
 
 ## RELATED LINKS
 
 [Kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/)
-
-[Preview guide](../kitty-preview.md)

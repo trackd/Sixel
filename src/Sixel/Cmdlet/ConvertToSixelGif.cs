@@ -1,5 +1,4 @@
 using System.Management.Automation;
-using System.Net.Http;
 using Sixel.Protocols;
 using Sixel.Terminal;
 using Sixel.Terminal.Models;
@@ -10,8 +9,7 @@ namespace Sixel.Cmdlet;
 [Cmdlet(VerbsData.ConvertTo, "SixelGif", DefaultParameterSetName = "Path")]
 [Alias("gif")]
 [OutputType(typeof(SixelGif))]
-public sealed class ConvertSixelGifCmdlet : PSCmdlet {
-    private static readonly HttpClient _httpClient = new();
+public sealed class ConvertSixelGifCmdlet : ImageInputCmdletBase, IDisposable {
     private volatile bool _stopping;
 
     [Parameter(
@@ -64,7 +62,7 @@ public sealed class ConvertSixelGifCmdlet : PSCmdlet {
     public int MaxColors { get; set; } = 256;
 
     [Parameter(
-        HelpMessage = "Width of the image in character cells, the height will be scaled to maintain aspect ratio."
+        HelpMessage = "Requested width in character cells; may enlarge the GIF. Omit it or use zero to preserve native size."
     )]
     [ValidateTerminalWidth()]
     [ValidateRange(0, int.MaxValue)]
@@ -74,7 +72,6 @@ public sealed class ConvertSixelGifCmdlet : PSCmdlet {
         HelpMessage = "Attempt conversion without compatibility checks or automatic terminal probing."
     )]
     public SwitchParameter Force { get; set; }
-
     [Parameter(
         HelpMessage = "The number of times to loop the gif. Use 0 for infinite loop."
     )]
@@ -92,74 +89,34 @@ public sealed class ConvertSixelGifCmdlet : PSCmdlet {
         // this cmdlet. Register our own handler so we can stop the pipeline from this side as well.
         Console.CancelKeyPress += OnCancelKeyPress;
 
-    protected override void ProcessRecord() {
-        Stream? imageStream = null;
+    protected override void ProcessImageRecord() {
+        // Check before converting each GIF so a Ctrl+C during playback stops the whole pipeline.
+        if (_stopping) {
+            return;
+        }
+        TerminalExecution.Prepare(this, Force.IsPresent);
+        Stream imageStream;
         try {
-
-            // Check before converting each GIF so a Ctrl+C during playback stops the whole pipeline.
-            if (_stopping) return;
-
-            TerminalExecution.Prepare(this, Force.IsPresent);
-
-            switch (ParameterSetName) {
-                case "InputObject": {
-                        if (InputObject?.Length > 512) {
-                            // assume it's a base64 encoded image
-                            imageStream = new MemoryStream(Compatibility.DecodeBase64(InputObject));
-                        }
-                        else {
-                            // assume it's a path to a file
-                            string resolvedPath = SessionState.Path.GetUnresolvedProviderPathFromPSPath(InputObject);
-                            imageStream = new FileStream(resolvedPath, FileMode.Open, FileAccess.Read);
-                        }
-                        break;
-                    }
-                case "Path": {
-                        string resolvedPath = SessionState.Path.GetUnresolvedProviderPathFromPSPath(Path);
-                        imageStream = new FileStream(resolvedPath, FileMode.Open, FileAccess.Read);
-                    }
-                    break;
-                case "Url": {
-                        using var timeoutTokenSource = new CancellationTokenSource(Timeout);
-                        using HttpResponseMessage response = _httpClient.GetAsync(Url, timeoutTokenSource.Token).GetAwaiter().GetResult();
-                        _ = response.EnsureSuccessStatusCode();
-
-                        imageStream = new MemoryStream();
-                        response.Content.CopyToAsync(imageStream).GetAwaiter().GetResult();
-                        imageStream.Position = 0;
-                        break;
-                    }
-                case "Stream": {
-                        if (Stream?.CanSeek is true && Stream.Position is not 0) {
-                            Stream.Position = 0;
-                        }
-                        imageStream = Stream;
-                        break;
-                    }
-                default:
-                    // just to stop analyzer from complaining..
-                    break;
-            }
-            if (imageStream is null) {
-                return;
-            }
-            WriteObject(GifToSixel.ConvertGif(imageStream, MaxColors, Width, LoopCount));
+            imageStream = OpenImage(Path, Stream, Url, null, Timeout, InputObject);
         }
-        catch (Exception ex) {
-            WriteError(new ErrorRecord(ex, "ConvertSixelGifCmdlet", ErrorCategory.NotSpecified, MyInvocation.BoundParameters));
+        catch (OperationCanceledException) when (_stopping) {
+            return;
         }
-        finally {
-            // if someone passes a Stream object, we should not dispose it.
-            // that breaks Invoke-Webrequest etc. trackd/sixel#23
-            if (ParameterSetName != "Stream" && imageStream is not null) {
-                imageStream.Dispose();
-            }
-        }
+        WriteObject(GifToSixel.ConvertGif(imageStream, MaxColors, Width, LoopCount));
     }
-    protected override void StopProcessing() =>
+    protected override void StopProcessing() {
         _stopping = true;
+        // Also cancels a pending URL download.
+        base.StopProcessing();
+    }
     protected override void EndProcessing() =>
+        Dispose();
+    public void Dispose() {
         Console.CancelKeyPress -= OnCancelKeyPress;
-    private void OnCancelKeyPress(object? sender, ConsoleCancelEventArgs args) =>
+        GC.SuppressFinalize(this);
+    }
+    private void OnCancelKeyPress(object? sender, ConsoleCancelEventArgs args) {
         _stopping = true;
+        CancelDownload();
+    }
 }

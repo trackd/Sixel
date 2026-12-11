@@ -1,4 +1,4 @@
-﻿using System.Management.Automation;
+using System.Management.Automation;
 using System.Management.Automation.Runspaces;
 using System.Threading;
 using Sixel.Protocols;
@@ -16,6 +16,10 @@ namespace Sixel.Cmdlet;
 [Cmdlet(VerbsCommon.Show, "SixelGif")]
 [OutputType(typeof(void))]
 public sealed class ShowSixelGifCmdlet : PSCmdlet {
+    private readonly object cancellationLock = new();
+    private CancellationTokenSource? activeCancellation;
+    private bool stopped;
+    internal Action<SixelGif, bool, CancellationToken> Play { get; set; } = GifToSixel.PlaySixelGif;
     // The GIF played last: (runspace, history id). One command line has one history
     // id, so a match means this GIF follows another in the same output.
     private static (Guid Runspace, long HistoryId) s_lastPlayed;
@@ -36,28 +40,46 @@ public sealed class ShowSixelGifCmdlet : PSCmdlet {
     public long HistoryId { get; set; } = -1;
     protected override void ProcessRecord() {
         try {
-            if (Gif is null) return;
+            if (Gif is null) {
+                return;
+            }
             (Guid Runspace, long HistoryId) current = (Runspace.DefaultRunspace?.InstanceId ?? Guid.Empty, HistoryId);
             // Consecutive GIFs share the blank row the previous one left below itself.
             // Without a history id there is no way to tell, so always lead with a blank row.
             bool leadingBlankLine = HistoryId < 0 || current != s_lastPlayed;
             using CancellationTokenSource cancellation = new();
+            lock (cancellationLock) {
+                if (stopped) {
+                    return;
+                }
+                activeCancellation = cancellation;
+            }
             // Handle Ctrl+C
             ConsoleCancelEventHandler handler = (sender, args) => {
                 args.Cancel = true;
-                cancellation.Cancel();
+                StopProcessing();
             };
             Console.CancelKeyPress += handler;
             try {
-                GifToSixel.PlaySixelGif(Gif, leadingBlankLine, cancellation.Token);
+                Play(Gif, leadingBlankLine, cancellation.Token);
                 s_lastPlayed = current;
             }
             finally {
                 Console.CancelKeyPress -= handler;
+                lock (cancellationLock) {
+                    activeCancellation = null;
+                }
             }
         }
-        catch (Exception ex) {
+        catch (Exception ex) when (ex is not PipelineStoppedException) {
             WriteError(new ErrorRecord(ex, "ShowSixelGifCmdlet", ErrorCategory.NotSpecified, MyInvocation.BoundParameters));
+        }
+    }
+
+    protected override void StopProcessing() {
+        lock (cancellationLock) {
+            stopped = true;
+            activeCancellation?.Cancel();
         }
     }
 }

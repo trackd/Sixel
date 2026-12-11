@@ -63,23 +63,16 @@ ConvertTo-GoodImage -Command <String[]> [-Payload <Byte[]>] [-Force] [<CommonPar
 
 ## DESCRIPTION
 
-Good Image Protocol（DCS ! g）的预览编码器。这是一种以单元格为单位的图像协议：图像像文本一样
-占用单元格，并按策略进行适配、对齐和分层。该规范仍处于 alpha 阶段，可能会变化。
-ConvertTo-Sixel -Protocol GoodImageProtocol 生成相同的默认输出；此 cmdlet 提供协议的其余部分。
+将图像转换为 Good Image Protocol（预览）格式，以便在兼容的终端中显示。
+ConvertTo-Sixel 不会自动选择此协议。在 Contour 的终端配置中启用
+images.good_image_protocol 即可使用。使用 Force 可跳过兼容性检查。
 
-默认情况下，图像会在本地缩放以适应 Width 和 Height，填充到完整的单元格，并作为一个 PNG 发送
-（o=s,f=4,c,r,z=1,a=1）。输出仅包含协议内容，不预留行、不保存或恢复光标，也不添加换行。
-指定 Name 时改为按名称上传并渲染，这样还可以裁剪。
-Render、Release、QueryLimits 和 Command 生成其他操作。
+省略 Width 和 Height 时，保持图像的原始尺寸。指定其中一个参数可按比例调整大小；
+使用 Resize 可选择其他缩放方式。使用 Name 上传图像以便重复使用，
+Render 再次显示已上传的图像，Release 删除图像。
 
-默认 PowerShell 7 显示通过图像格式视图放置普通图像，仅在交互式视口已知且图像能够放入时启用。
-赋值、字符串转换、管道使用方和 Set-Content 收到的字符串仍不带包装。Out-String 和 Out-File 会调用格式化。
-显式 UpdateCursor、AutoScroll、NoCursorMove 和 Header 参数会跳过自动显示放置。
-Windows PowerShell 5.1 保留原生字符串格式，避免拆分图像转义序列。
-
-终端必须在 DA1 回复中列出代码 90；第一次符合条件的执行会探测这一点，Force 会跳过检查。
-Contour 在配置中设置 images: good_image_protocol: true 后支持该协议。
-Windows PowerShell 5.1 使用 System.Drawing，PowerShell 7 使用 ImageSharp；两者发送相同的序列。
+返回的字符串可以显示、使用 Set-Content 保存或传递给其他命令。
+Out-String 和 Out-File 会将输出格式化后显示。
 
 ## EXAMPLES
 
@@ -113,7 +106,7 @@ ConvertTo-GoodImage ./assets/cog.png -Name cog -Crop 130,130,210,210 -Width 8 -H
 ### 示例 4：由终端缩放原始 PNG
 
 ```powershell
-ConvertTo-GoodImage ./photo.png -Width 40 -Passthrough
+ConvertTo-GoodImage ./photo.png -Width 40
 ```
 
 原样发送 PNG；由终端将其适配到 40 列。
@@ -169,7 +162,7 @@ Accept wildcard characters: False
 
 ### -Timeout
 
-下载超时时间。默认值：15 秒。
+下载图像所允许的最长时间，默认为 15 秒。停止管道会取消正在进行的下载。
 
 ```yaml
 Type: TimeSpan
@@ -217,7 +210,7 @@ Accept wildcard characters: False
 
 ### -Render
 
-在光标处渲染之前以 Name 上传的图像（o=r）。Width 和 Height 设置协议中的单元格边界，不额外预留行。
+在光标位置显示之前使用 Name 上传的图像。使用 Width 和 Height 选择显示尺寸。
 
 ```yaml
 Type: SwitchParameter
@@ -249,7 +242,7 @@ Accept wildcard characters: False
 
 ### -QueryLimits
 
-返回限制查询（o=q）。终端以 DCS ! g s=8,m=<images>,b=<bytes>,w=<width>,h=<height> ST 应答，调用方必须读取该回复；GoodImageSession.QueryLimits() 会同时完成两者。不需要 DA1 声明。
+生成用于查询终端图像限制的命令。此 cmdlet 不读取终端回复。
 
 ```yaml
 Type: SwitchParameter
@@ -409,7 +402,7 @@ Accept wildcard characters: False
 
 ### -Resize
 
-图像缩放到其单元格中的方式（z）：NoResize、ResizeToFit（默认）、ResizeToFill 或 StretchToFill。ResizeToFit 在本地完成并填充到完整的单元格，因此不会出现空隙。其他策略会以图像自身尺寸发送，由终端缩放。
+控制图像如何适配请求的显示区域：NoResize、ResizeToFit（默认）、ResizeToFill 或 StretchToFill。
 
 ```yaml
 Type: GoodImageResize
@@ -457,7 +450,7 @@ Accept wildcard characters: False
 
 ### -Passthrough
 
-以来源自身的尺寸发送：单帧 PNG 逐字节原样发送，其他格式重新编码但不缩放。由终端将其缩放到单元格中，并用背景色填充图像未覆盖的部分。
+显示较小的预览时仍保留图像的原始分辨率。命名图像和上传操作已默认保留原始分辨率。
 
 ```yaml
 Type: SwitchParameter
@@ -505,7 +498,7 @@ Accept wildcard characters: False
 
 ### -NoCursorMove
 
-禁止 UpdateCursor 请求。输出始终不带包装，不添加光标或放置序列。显式 Header 参数可覆盖协议头。
+请求在显示图像后保持光标位置不变。
 
 ```yaml
 Type: SwitchParameter
@@ -521,7 +514,7 @@ Accept wildcard characters: False
 
 ### -RequestStatus
 
-为每个操作请求状态回复（s）：成功时为 DCS ! g s=0 ST，名称未知为 1，数据无效为 2，超出限制为 3。回复以终端输入的形式到达，调用方必须读取；GoodImageSession 会处理这些回复。
+为每个操作请求成功或错误回复。回复以终端输入的形式到达，不会由此 cmdlet 返回。
 
 ```yaml
 Type: SwitchParameter
@@ -553,7 +546,7 @@ Accept wildcard characters: False
 
 ### -Force
 
-跳过 DA1 代码 90 检查和自动终端探测，并使用缓存或后备的单元格尺寸。
+跳过终端兼容性检查。仅当你确认终端支持所请求的协议或操作时使用。
 
 ```yaml
 Type: SwitchParameter
@@ -590,10 +583,7 @@ Good Image Protocol 转义序列。图像输出还带有 Width、Height（单元
 
 ## NOTES
 
-alpha 规范的预览；传输格式可能会变化。自动协议选择从不选用它。
-当应用程序拥有终端输入并需要状态回复时，请使用 [Sixel.Protocols.GoodImageSession]：
-它负责上传、渲染、查询限制，并在释放时释放其名称。
-[Sixel.Terminal.Compatibility]::TerminalSupportsGoodImageProtocol() 报告 DA1 代码 90 的结果。
+此命令支持的协议仍处于预览阶段，可能发生变化，且不会被自动选择。
 
 ## RELATED LINKS
 

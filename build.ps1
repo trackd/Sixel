@@ -1,4 +1,5 @@
 #! /usr/bin/pwsh
+#Requires -Version 7.6
 param(
     [ValidateSet('Debug', 'Release')]
     [string] $Configuration = 'Release',
@@ -8,54 +9,25 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-if ($PSVersionTable.PSVersion -lt [version]'7.4') { throw 'The build requires PowerShell 7.4 or newer.' }
 
-# Pinned build dependencies, installed once into .tools/Modules from the pwsh.gallery mirror.
+# Minimum stable build dependencies, restored locally through PSResourceGet.
 $requiredModules = @{
     InvokeBuild = '5.14.23'
-    'Microsoft.PowerShell.PlatyPS' = '1.0.1'
-    Pester = '6.2.0'
-    'Microsoft.PowerShell.PSResourceGet' = '1.2.0'
+    'Microsoft.PowerShell.PlatyPS' = '1.0.4'
+    Pester = '6.3.0'
+    'Microsoft.PowerShell.PSResourceGet' = '1.3.1'
 }
 $modulePath = Join-Path $PSScriptRoot '.tools' 'Modules'
 $env:PSModulePath = $modulePath + [IO.Path]::PathSeparator + $env:PSModulePath
-$missingModules = @(
-    foreach ($module in $requiredModules.GetEnumerator()) {
-        if (-not (Get-Module -ListAvailable -FullyQualifiedName @{
-            ModuleName = $module.Key
-            RequiredVersion = $module.Value
-        })) {
-            '{0}={1}' -f $module.Key, $module.Value
-        }
-    }
-)
-if ($missingModules.Count -gt 0) {
-    if (Get-Module -ListAvailable -FullyQualifiedName @{ ModuleName = 'ModuleFast'; RequiredVersion = '0.6.1' }) {
-        Import-Module ModuleFast -RequiredVersion 0.6.1 -ErrorAction Stop
-    }
-    else {
-        $bootstrapPath = Join-Path $PSScriptRoot '.tools' 'ModuleFast.ps1'
-        $null = New-Item -ItemType Directory -Path (Split-Path -Parent $bootstrapPath) -Force
-        Invoke-WebRequest -Uri 'https://github.com/JustinGrote/ModuleFast/releases/download/v0.6.1/ModuleFast.ps1' -OutFile $bootstrapPath
-        & $bootstrapPath -Release 'v0.6.1'
-    }
-    $installParameters = @{
-        Specification = $missingModules
-        Destination = $modulePath
-        Source = 'https://pwsh.gallery/index.json'
-        NoPSModulePathUpdate = $true
-        NoProfileUpdate = $true
-        ThrottleLimit = 2
-        ErrorAction = 'Stop'
-    }
-    Install-ModuleFast @installParameters
-}
+Import-Module Microsoft.PowerShell.PSResourceGet -ErrorAction Stop
+& (Join-Path $PSScriptRoot '.github/Restore-BuildDependency.ps1') -RequiredModule $requiredModules -Path $modulePath
 $moduleImports = @(
     foreach ($module in $requiredModules.GetEnumerator()) {
         $installed = Get-Module -ListAvailable -FullyQualifiedName @{
             ModuleName = $module.Key
-            RequiredVersion = $module.Value
-        } | Select-Object -First 1
+            ModuleVersion = $module.Value
+        } | Where-Object { -not $_.PrivateData.PSData.Prerelease } |
+            Sort-Object Version -Descending | Select-Object -First 1
         if (-not $installed) {
             throw "Build dependency $($module.Key) $($module.Value) is not available after bootstrap."
         }

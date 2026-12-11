@@ -5,11 +5,11 @@ namespace Sixel.Protocols;
 /// <summary>Frames an existing byte range without a full intermediate base64 string.</summary>
 internal static class Base64Framing {
     internal static string Encode(string prefix, byte[] bytes, int offset, int count, string suffix) {
-        int length = checked((int)(((long)count + 2) / 3 * 4 + prefix.Length + suffix.Length));
+        int length = checked((int)((((long)count + 2) / 3 * 4) + prefix.Length + suffix.Length));
 #if NET472
-        var result = new StringBuilder(length).Append(prefix);
+        StringBuilder result = new StringBuilder(length).Append(prefix);
         int chunkBytes = Math.Min(3072, count);
-        var buffer = new char[(chunkBytes + 2) / 3 * 4];
+        char[] buffer = new char[(chunkBytes + 2) / 3 * 4];
         int end = offset + count;
         while (offset < end) {
             int take = Math.Min(chunkBytes, end - offset);

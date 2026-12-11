@@ -1,122 +1,69 @@
 # Sixel
 
-A module that lets you convert images to Sixel, Inline Images Protocol, Kitty Graphics Protocol.  
-
-PowerShell 7 uses ImageSharp for bmp, gif, jpeg, pbm, png, tiff, tga, and webp input.
-Windows PowerShell 5.1 uses the built-in System.Drawing/GDI+ codecs for bmp, gif,
-jpeg, png, and tiff. Its runtime dependencies are provided by .NET Framework and
-Windows PowerShell; no additional dependency DLLs are bundled for Windows PowerShell.
+Display images and animated GIFs in your PowerShell terminal. Sixel supports Sixel,
+Kitty graphics, iTerm2 inline images, and text blocks or braille, and automatically
+chooses a protocol supported by your terminal.
 
 ## Install
 
 ```powershell
-Install-Module Sixel
-# or
 Install-PSResource Sixel
+# or
+Install-Module Sixel
 ```
 
-## Requirements
+Requires PowerShell 7.6 or newer, or Windows PowerShell 5.1. Image support depends
+on your terminal; text blocks are available as a fallback.
 
-This module supports Powershell version 5.1 & 7.4.  
-
-Both engines support static Sixel, Kitty, and inline images. Windows PowerShell
-also supports GIF frames through `ConvertTo-SixelGif` and `ConvertTo-Kitty -Animate`.
-Animated inline images and APNG/WebP decoding require PowerShell 7. Resampling and
-palette quantization differ between the two image backends, so encoded bytes and
-some edge pixels can differ. On .NET Framework, image-taking helper overloads use
-System.Drawing types instead of ImageSharp types; cmdlet parameters are unchanged.
-
-Windows Terminal supports Sixel from version 1.22.  
-
-VSCode 1.101+, also requires "Enable Images","Windows Enable Conpty", "Windows Use Conpty Dll" enabled.  
-
-There is an example sixel file in the ./assets folder that can be used for testing  
+## Usage
 
 ```powershell
-# test sixel
-Invoke-RestMethod https://raw.githubusercontent.com/trackd/Sixel/refs/heads/main/assets/chibi.six
+# Display an image 40 columns wide
+ConvertTo-Sixel ./photo.png -Width 40
+
+# Display images from the pipeline
+Get-ChildItem ./*.png | ConvertTo-Sixel -Width 20
+
+# Load an image from a URL
+ConvertTo-Sixel -Url https://raw.githubusercontent.com/trackd/Sixel/main/assets/cog.png
+
+# Choose a text renderer
+ConvertTo-Sixel ./photo.png -Protocol Braille -Width 40
+
+# Play an animated GIF; Ctrl+C stops playback
+ConvertTo-SixelGif ./animation.gif -Width 30 -LoopCount 2
 ```
 
-## Using Sixel from another module
+Omit `-Width` and `-Height` to keep the image's original size. Set either to resize
+while preserving its aspect ratio. `cts` and `gif` are aliases for
+`ConvertTo-Sixel` and `ConvertTo-SixelGif`.
 
-Image converters return strings with size metadata. Assignment, string casts,
-pipeline consumers, and `Set-Content -NoNewline` receive the unwrapped protocol
-content. TextMate and Fullscreen can place that content using their own renderer.
-
-For default PowerShell 7 display, an image format view reserves space and positions
-the cursor after the image. This happens at formatting time, without terminal
-queries or mode changes. Redirected output and images that do not fit the current
-viewport use the original payload and the protocol's native scrolling behavior.
-`Out-String` and `Out-File` invoke formatting; use a string cast or `Set-Content`
-when saving the original protocol content. Explicit cursor controls, raw commands,
-uploads, Kitty references, tmux passthrough and Unicode placeholders retain their
-own behavior and are not given automatic display placement.
-Windows PowerShell 5.1 retains native string display because its custom formatter
-can split image escape sequences as if they were printable text.
-
-`Width` and `Height` report the output footprint in cells, using the cell metrics
-available during conversion. Sixel height conservatively includes its final
-six-pixel band; the visible painted area can be smaller. Pixel sizing uses exact
-integer ratios to fit the requested bounds. A terminal probe measures cell size;
-`[Sixel.Terminal.Compatibility]::SetCellSize(width, height)` supplies it when a
-parent renderer owns terminal input. With no measurement, the fallback is 10x20
-pixels per cell. After a viewport change, an eligible standalone conversion can
-refresh a previously completed probe. After a font change that keeps the same
-cell grid, explicitly refresh while owning input. A parent renderer can instead
-supply updated metrics before converting. A fallback
-cannot guarantee the physical footprint in a terminal with different cell sizes.
-
-## Kitty preview
-
-`ConvertTo-Kitty` provides a separate preview of the Kitty wire protocol,
-including native GIF animation (plus APNG/WebP on PowerShell 7), placements, deletion,
-composition, and Unicode placeholders. Explicit client APIs provide reply parsing,
-disposable local transfers, and cleanup of session-owned images.
-The existing `ConvertTo-Sixel` Kitty path remains available for comparison.
+You can also save converted images and display them later:
 
 ```powershell
-ConvertTo-Kitty ./assets/cog.png -Width 20 -ImageId 42
+ConvertTo-Sixel ./photo.png -Protocol Sixel | Set-Content photo.six -NoNewline
+Get-Content photo.six -Raw
 ```
 
-See `Get-Help ConvertTo-Kitty -Full` for parameters and examples.
-See the [Kitty guide](docs/kitty-preview.md) and [active terminal compatibility results](docs/terminal-compatibility.md)
-for query contracts, resource ownership and measured terminal limitations.
+For Kitty animation and placements, see
+[ConvertTo-Kitty](./docs/en-US/ConvertTo-Kitty.md). The preview
+[ConvertTo-GoodImage](./docs/en-US/ConvertTo-GoodImage.md) command supports the
+Good Image Protocol in compatible terminals.
 
-## Good Image Protocol preview
+Use `Get-Help ConvertTo-Sixel -Examples` for more examples, or
+`Get-Help ConvertTo-Sixel -Full` for parameter help.
 
-`ConvertTo-Sixel -Protocol GoodImageProtocol` emits the
-[Good Image Protocol](https://github.com/contour-terminal/terminal-good-image-protocol)
-(`DCS ! g`): a cell-bound PNG with fit, alignment and layer policies. The specification
-is alpha and may change, so it is never chosen automatically; it is used only when asked
-for, after the terminal lists code 90 in its DA1 reply (or with `-Force`). In Contour it
-must be enabled with `images: good_image_protocol: true`.
-`ConvertTo-GoodImage` exposes the rest of the protocol: named upload, render and release,
-crop, alignment, resize policy, layer, raw RGB/RGBA, PNG passthrough and the limits query.
-`[Sixel.Protocols.GoodImageSession]` does the same for applications that read status replies.
+## Examples
 
-```powershell
-[Sixel.Terminal.Compatibility]::RefreshTerminalInfo() | Out-Null
-[Sixel.Terminal.Compatibility]::TerminalSupportsGoodImageProtocol()
-ConvertTo-Sixel ./assets/cog.png -Width 20 -Protocol GoodImageProtocol
-ConvertTo-GoodImage ./assets/cog.png -Name cog -Width 8 -Height 4 -Alignment MiddleCenter -Layer Below
-```
-
-See `Get-Help ConvertTo-GoodImage -Full` for parameters and examples.
+![Images displayed in the terminal](./assets/combo_example.png)
+![An image and comic displayed in the terminal](./assets/cog_xkcd.png)
 
 ## Authors
 
-**[@trackd](https://github.com/trackd)**  
-**[@ShaunLawrie](https://github.com/ShaunLawrie)**  
+- [@trackd](https://github.com/trackd)
+- [@ShaunLawrie](https://github.com/ShaunLawrie)
 
 ## Libraries
 
-- [Sixlabors.Imagesharp](https://github.com/SixLabors/ImageSharp) [Apache2.0](https://github.com/SixLabors/ImageSharp/blob/main/LICENSE)  
-
-## ALC
-
-[PowerShell-ALC](https://github.com/jborean93/PowerShell-ALC)  
-
-## examples
-
-![Example](./assets/combo_example.png)  
-![Example](./assets/cog_xkcd.png)  
+- [SixLabors.ImageSharp](https://github.com/SixLabors/ImageSharp)
+- [PowerShell-ALC](https://github.com/jborean93/PowerShell-ALC)

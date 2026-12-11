@@ -41,10 +41,7 @@ ConvertTo-SixelGif -InputObject <string> [-MaxColors <int>] [-Width <int>] [-For
 
 ## DESCRIPTION
 
-`ConvertTo-SixelGif` 获取一个 gif 并将其转换为 sixel 动画
-
-Windows PowerShell 5.1 使用 System.Drawing 解码 GIF 帧。PowerShell 7 使用 ImageSharp。
-两种引擎的像素重采样和调色板量化结果可能不同。
+将 GIF 动画转换为可在支持 Sixel 的终端中播放的动画。使用 Width 调整大小，LoopCount 设置播放次数。按 Ctrl+C 可停止播放。
 
 ## EXAMPLES
 
@@ -166,6 +163,8 @@ Accept wildcard characters: False
 
 以字符单元为单位的图像宽度，高度将按比例缩放以保持宽高比。
 
+省略 Width 或设为零时，保持 GIF 的来源像素尺寸。显式指定正值可以按比例放大或缩小所有帧。
+
 ```yaml
 Type: int
 Parameter Sets: (All)
@@ -180,7 +179,7 @@ Accept wildcard characters: False
 
 ### -Force
 
-即使终端不支持 sixel 也尝试转换，并跳过自动终端探测。在无法获得测量值时使用缓存/环境信息和后备单元格尺寸。不会占用本会话的第一次探测。
+跳过终端兼容性检查。仅当你确认终端支持所请求的协议或操作时使用。
 
 ```yaml
 Type: SwitchParameter
@@ -196,7 +195,7 @@ Accept wildcard characters: False
 
 ### -Timeout
 
-Web 请求的超时时间
+下载图像所允许的最长时间，默认为 15 秒。停止管道会取消正在进行的下载。
 
 ```yaml
 Type: TimeSpan

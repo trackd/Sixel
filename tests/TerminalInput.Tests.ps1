@@ -49,44 +49,44 @@ Describe 'Interactive terminal input regressions' -Tag 'Integration', 'TerminalI
 
     It 'Auto-imports through real Tab completion without querying while PSReadLine is editing' {
         $result = Invoke-TerminalInputScenario -ReplyDelay 0
-        $result.Child.ImportedByCompletion | Should -BeTrue
-        $result.Child.CompletedLine | Should -Match 'cog_xkcd\.png'
-        $result.EditingQueries | Should -Be 0
-        $result.Child.ProbeBeforeExecution | Should -BeFalse
-        $result.ExecutionQueries | Should -Be 1
-        $result.Child.ProbeAfterExecution | Should -BeTrue
-        $result.Child.NextLine | Should -BeExactly 'typed-after-query'
-        $result.ExitCode | Should -Be 0 -Because "the isolated exchange must complete; trace: $($result.WirePath)"
+        $result.Child.ImportedByCompletion | Should-BeTrue
+        $result.Child.CompletedLine | Should-MatchString 'cog_xkcd\.png'
+        $result.EditingQueries | Should-Be 0
+        $result.Child.ProbeBeforeExecution | Should-BeFalse
+        $result.ExecutionQueries | Should-Be 1
+        $result.Child.ProbeAfterExecution | Should-BeTrue
+        $result.Child.NextLine | Should-BeString -CaseSensitive 'typed-after-query'
+        $result.ExitCode | Should-Be 0 -Because "the isolated exchange must complete; trace: $($result.WirePath)"
     }
 
     It 'Formats all four image protocols at display time without probing or changing modes' -Skip:(-not $IsWindows) {
         $scenarioOutput = & dotnet $diagnosticAssembly $conptyLibrary format 2>&1
-        $LASTEXITCODE | Should -Be 0
+        $LASTEXITCODE | Should-Be 0
         $report = ($scenarioOutput -join [Environment]::NewLine) | ConvertFrom-Json
-        $report.ChildExited | Should -BeTrue
+        $report.ChildExited | Should-BeTrue
         $child = $report.Child | ConvertFrom-Json
-        $child.Error | Should -BeNullOrEmpty
-        $child.Viewport | Should -BeGreaterThan 0
-        $child.ProbeAttempted | Should -BeFalse
-        $child.RequiredAfterResize | Should -BeTrue
-        $child.CompletedAfterResize | Should -BeTrue
-        $child.CellWidthAfterResize | Should -Be 10
-        $child.CellHeightAfterResize | Should -Be 20
-        @($child.Results).Count | Should -Be 4
+        $child.Error | Should-BeNull
+        $child.Viewport | Should-BeGreaterThan 0
+        $child.ProbeAttempted | Should-BeFalse
+        $child.RequiredAfterResize | Should-BeTrue
+        $child.CompletedAfterResize | Should-BeTrue
+        $child.CellWidthAfterResize | Should-Be 10
+        $child.CellHeightAfterResize | Should-Be 20
+        @($child.Results).Count | Should-Be 4
         foreach ($result in $child.Results) {
-            $result.PayloadIntact | Should -BeTrue -Because $result.Protocol
-            $result.Reserved | Should -BeTrue -Because $result.Protocol
-            $result.Restored | Should -BeTrue -Because $result.Protocol
-            $result.ModesUntouched | Should -BeTrue -Because $result.Protocol
+            $result.PayloadIntact | Should-BeTrue -Because $result.Protocol
+            $result.Reserved | Should-BeTrue -Because $result.Protocol
+            $result.Restored | Should-BeTrue -Because $result.Protocol
+            $result.ModesUntouched | Should-BeTrue -Because $result.Protocol
         }
     }
 
     It 'Consumes replies delayed beyond the old 500 ms timeout without contaminating the next input line' {
         $result = Invoke-TerminalInputScenario -ReplyDelay 750
-        $result.EditingQueries | Should -Be 0
-        $result.ExecutionQueries | Should -Be 1
-        $result.Child.ProbeAfterExecution | Should -BeTrue
-        $result.Child.NextLine | Should -BeExactly 'typed-after-query' -Because 'DA/APC/DCS replies must not become editable text'
-        $result.ExitCode | Should -Be 0 -Because "the isolated exchange must complete; trace: $($result.WirePath)"
+        $result.EditingQueries | Should-Be 0
+        $result.ExecutionQueries | Should-Be 1
+        $result.Child.ProbeAfterExecution | Should-BeTrue
+        $result.Child.NextLine | Should-BeString -CaseSensitive 'typed-after-query' -Because 'DA/APC/DCS replies must not become editable text'
+        $result.ExitCode | Should-Be 0 -Because "the isolated exchange must complete; trace: $($result.WirePath)"
     }
 }

@@ -41,10 +41,7 @@ ConvertTo-SixelGif -InputObject <string> [-MaxColors <int>] [-Width <int>] [-For
 
 ## DESCRIPTION
 
-The `ConvertTo-SixelGif` takes a gif and converts it to sixel animation  
-
-Windows PowerShell 5.1 decodes GIF frames using System.Drawing. PowerShell 7 uses
-ImageSharp. Pixel resampling and palette quantization can differ between engines.
+Converts an animated GIF for playback in a Sixel-compatible terminal. Use Width to resize it and LoopCount to choose how many times it plays. Press Ctrl+C to stop playback.
 
 ## EXAMPLES
 
@@ -166,6 +163,8 @@ Accept wildcard characters: False
 
 Width of the image in character cells, the height will be scaled to maintain aspect ratio.  
 
+Omit Width or use zero to preserve the GIF's native pixel size. An explicit positive width can enlarge or shrink every frame while preserving aspect ratio.
+
 ```yaml
 Type: int
 Parameter Sets: (All)
@@ -180,7 +179,7 @@ Accept wildcard characters: False
 
 ### -Force
 
-Attempt conversion even if the terminal does not support sixel, and skip automatic terminal probing. Uses cached/environment information and fallback cell sizing when measurements are unavailable. Does not consume the session's first probe attempt.
+Skips terminal compatibility checks. Use this when you know the terminal supports the requested protocol or operation.
 
 ```yaml
 Type: SwitchParameter
@@ -196,7 +195,7 @@ Accept wildcard characters: False
 
 ### -Timeout
 
-Timeout for webrequest
+Maximum time allowed to download an image. The default is 15 seconds. Stopping the pipeline cancels a pending download.
 
 ```yaml
 Type: TimeSpan

@@ -24,7 +24,7 @@
     ✔️ Block cells
         - Fallback to block cells if no image protocol is supported.
 
-    Note: Sixel requires Windows Terminal v1.22+ or VSCode 1.101+.
+    Note: Sixel requires Windows Terminal v1.22+ or VSCode 1.102+.
     VSCode requires "Enable Images", "Windows Enable Conpty", "Windows Use Conpty Dll" enabled.
 '
     CmdletsToExport        = 'ConvertTo-Sixel', 'ConvertTo-SixelGif', 'ConvertTo-Kitty', 'ConvertTo-GoodImage'
@@ -46,6 +46,9 @@
             ProjectUri   = 'https://github.com/trackd/Sixel'
             # Prerelease   = 'prerelease01'
             ReleaseNotes = @'
+            0.8.0 - BREAKING: PowerShell 7 now requires 7.6 or newer (.NET 10); PowerShell 7.4 and 7.5 can install but not import it. Windows PowerShell 5.1 is still supported.
+                    update to .NET 10.0, Kitty improvements, GoodImage support.
+                    URL downloads in every converter honor Ctrl+C and report timeouts as TimeoutException.
             0.7.2 - update libraries, add chinese help documentation.
             0.7.1 - bugfix httpclient reuse, better support to cancel gif playback from pipeline.
             0.7.0 - new Braille protocol support, improved terminal detection, and library updates.

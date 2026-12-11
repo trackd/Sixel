@@ -51,38 +51,17 @@ ConvertTo-Kitty -Reference <String> [-Medium <String>] [-Action <String>] [-Form
 
 ## DESCRIPTION
 
-Windows PowerShell 5.1 使用 System.Drawing 处理 BMP、GIF、JPEG、PNG 和 TIFF 输入，
-包括 GIF 动画。PowerShell 7 保留 ImageSharp 及其额外的编解码器。
-Kitty 传输控制、原始 RGB/RGBA 输出和 PNG 输出在两种引擎上均可用。
-Command/Payload 和 KittyProtocol 还支持 Kitty 0.50+ 的索引格式 f=8（调色板索引）和
-f=16（索引/透明度）。每像素分别需要一或两字节；索引格式不能传输动画帧。
-解码图像的 Format 仍为 Png/Rgb/Rgba。
+将图像转换为 Kitty 图形序列，以便在兼容的终端中显示。
+支持图像上传、放置、动画、Unicode 占位符和原始协议命令。
+可用功能取决于终端；使用 Force 可跳过兼容性检查。
 
-一个独立的 Kitty 图形协议预览编码器。ConvertTo-Sixel 及其现有的 Kitty 路径保持不变。
-以字符串形式返回图像/控制序列。第一次符合条件的 cmdlet 执行会探测终端功能和尺寸；
-使用 Force 可阻止这次终端 I/O。导入、发现、补全和被动读取函数不会探测。
-接收端终端决定它实现了哪些协议功能。
+省略 Width 和 Height 时，按图像的原始尺寸显示。指定其中一个参数可按比例调整大小；
+同时指定两个参数时，图像会在保持宽高比的前提下适配指定范围。
+输出的 Width 和 Height 表示显示尺寸（终端单元格），
+PixelWidth 和 PixelHeight 表示转换后图像的像素尺寸。
 
-功能检查使用 [Sixel.Terminal.Compatibility]::GetKittyCapabilities()。探测还会发送功能查询
-（a=q,i=<id>,e=<action>，Kitty 0.50 中已标准化），涵盖放置（裁剪 x/y/w/h、Unicode 占位符 U、
-相对放置 P/Q/H/V）、传输、动画（a 和 f）以及帧合成（c）。当终端以 e=<action> 应答时，
-它回显的键决定 SourceRectangle、UnicodePlaceholders、RelativePlacements、Animation 和
-FrameComposition，并覆盖终端/版本表；Evidence 列出所用的回复。忽略 e 或应答中不含 e= 的终端
-沿用表中的值。未知功能需要 Force，但源矩形、图像编号和文件传输仅在已知不支持时才会被拒绝。
-回显值必须与查询值一致。自动动画还要求 X=1 帧覆盖模式；IndexedColor 通过独立的一像素查询探测。
-终端标识不能证明本地文件或共享内存可访问（例如通过 SSH）。可由拥有终端 I/O 的应用使用
-KittySession.ExecuteTransfer 和 a=q,i=<id> 检查真实资源，并保持资源存活直到收到确认。
-KittySession.Execute 支持无载荷功能查询；查询不会取得图像所有权。
-Unicode 占位符需要保留 Unicode 的输出传输（字节流使用 UTF-8）；模块不会改变调用者的控制台编码。
-
-解码后的图像在像素空间中缩放，保持宽高比，且不添加透明的单元格填充。
-原生放置使用精确的像素尺寸，避免把不足一个单元格的部分取整为更大的光栅。
-输出属性 Width/Height 按所选单元格尺寸描述占用的单元格；PixelWidth/PixelHeight 描述实际光栅。
-显式的高级放置控制可以独立于这些光栅尺寸改变显示范围。
-
-使用 Command 进行显示、删除、动画控制、合成、查询或原始传输。
-区分大小写的字符串条目可在 PowerShell 中保留 i/I、x/X 和 s/S 等成对的键。
-使用下面的示例比较图像传输、放置和动画。
+返回的字符串可以显示、保存或传递给其他命令。
+使用 Command 可放置或删除已上传的图像等。
 
 ## EXAMPLES
 
@@ -126,7 +105,7 @@ ConvertTo-Kitty ./assets/cog.png -ImageId 42 -Width 20 -UnicodePlaceholder -Tmux
 
 ### -Force
 
-跳过终端功能兼容性检查和自动终端探测。传输格式校验仍然有效。不使用 Force 时，终端的功能查询回复或版本标记为 Unsupported（对大多数扩展而言还包括 Unknown）的功能会被拒绝。在无法获得测量值时使用缓存/环境信息和后备单元格尺寸。之后不带 Force 的调用仍可执行本会话的第一次探测。
+跳过终端兼容性检查。仅当你确认终端支持所请求的协议或操作时使用。
 
 ```yaml
 Type: SwitchParameter
@@ -187,7 +166,7 @@ Accept wildcard characters: False
 
 ### -Timeout
 
-下载超时时间。默认值：15 秒。
+下载图像所允许的最长时间，默认为 15 秒。停止管道会取消正在进行的下载。
 
 ```yaml
 Type: TimeSpan
@@ -307,7 +286,7 @@ Accept wildcard characters: False
 
 ### -Width
 
-解码图像的最大光栅宽度（单元格）。与 Height 组合时，在保持宽高比的前提下同时满足两个限制。对于引用，设置放置列数 c，不读取图像数据。
+请求的图像宽度（终端列数）。与 Height 一起使用时，在保持宽高比的前提下适配两个参数限定的范围。对于 Reference，设置显示宽度。
 
 ```yaml
 Type: Int32
@@ -322,7 +301,7 @@ Accept wildcard characters: False
 
 ### -Height
 
-解码图像的最大光栅高度（单元格）。对于引用，设置放置行数 r。
+请求的图像高度（终端行数）。与 Width 一起使用时，在保持宽高比的前提下适配两个参数限定的范围。对于 Reference，设置显示高度。
 
 ```yaml
 Type: Int32
@@ -553,12 +532,8 @@ Kitty 转义序列。解码图像的输出还带有 Width、Height、PixelWidth�
 
 ## NOTES
 
-预览 API。导入和补全是被动的。第一次符合条件的 ConsoleHost 执行会探测一次；待处理的输入、重定向、已知的输入读取调用栈或 Force 会跳过探测。显式调用 RefreshTerminalInfo 可以刷新缓存。异常延迟的回复和并发的输入读取器仍然是已知限制。
-非零图像 ID 由调用方管理；保留多个图像时请使用不同的 ID。
-KittyTransfer 提供可释放的本地资源创建。KittyResponse 和 KittySession 支持确认解析和调用方拥有的交换；请参阅预览指南。输入路由和实时终端状态仍由应用程序负责。
+在终端中保留多个图像时，请为它们使用不同的非零 ImageId。
 
 ## RELATED LINKS
 
 [Kitty 图形协议](https://sw.kovidgoyal.net/kitty/graphics-protocol/)
-
-[预览指南](../kitty-preview.md)

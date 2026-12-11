@@ -10,10 +10,10 @@ Describe 'Packaged help for <CommandName>' -ForEach @(
         $help = Get-Help -Name $CommandName -Full
     }
     It 'Ships authored help with examples and every parameter documented' {
-        $help.Synopsis | Should -Not -BeNullOrEmpty
-        $help.Synopsis.Trim() | Should -Not -Match "^$([regex]::Escape($CommandName))(\s|$)"
-        ($help.Description.Text -join '') | Should -Not -BeNullOrEmpty
-        @($help.Examples.Example).Count | Should -BeGreaterOrEqual 2
+        $help.Synopsis | Should-NotBeWhiteSpaceString
+        $help.Synopsis.Trim() | Should-NotMatchString "^$([regex]::Escape($CommandName))(\s|$)"
+        ($help.Description.Text -join '') | Should-NotBeWhiteSpaceString
+        @($help.Examples.Example).Count | Should-BeGreaterThanOrEqual 2
         foreach ($example in $help.Examples.Example) {
             $exampleCode = [string]$example.Code
             $explanation = ($example.Remarks.Text -join '').Trim()
@@ -24,13 +24,13 @@ Describe 'Packaged help for <CommandName>' -ForEach @(
                 $exampleCode = $fence.Groups['code'].Value
                 $explanation = $introduction.Replace($fence.Value, '').Trim()
             }
-            $exampleCode | Should -Not -BeNullOrEmpty
-            ($explanation -match '[\p{L}]{3,}') | Should -BeTrue
+            $exampleCode | Should-NotBeWhiteSpaceString
+            ($explanation -match '[\p{L}]{3,}') | Should-BeTrue
         }
         $common = [Management.Automation.PSCmdlet]::CommonParameters + [Management.Automation.PSCmdlet]::OptionalCommonParameters
         foreach ($parameterName in $command.Parameters.Keys | Where-Object { $_ -notin $common }) {
             $entry = $help.Parameters.Parameter | Where-Object Name -EQ $parameterName
-            ($entry.Description.Text -join '').Trim() | Should -Not -BeNullOrEmpty -Because "$parameterName needs authored help"
+            ($entry.Description.Text -join '').Trim() | Should-NotBeWhiteSpaceString -Because "$parameterName needs authored help"
         }
     }
 }

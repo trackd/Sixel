@@ -1,4 +1,4 @@
-﻿namespace Sixel.Terminal.Models;
+namespace Sixel.Terminal.Models;
 
 /// <summary>
 /// Represents the size of the terminal window in characters.
